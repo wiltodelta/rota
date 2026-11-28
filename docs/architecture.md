@@ -599,8 +599,10 @@ flowchart LR
   sidebar and the panel show unread counts. `markUnread` clears `readAt` on a
   read finished session (`canMarkUnread`); `ReadMarkButton` offers it in the
   Session menu (Shift-Command-U) and the row's context menu. `SessionView`
-  marks read once per record and run state (`ReadKey`), not on every history
-  change, so a session marked unread while open stays unread until reopened. The Dock badge counts records with
+  marks read once per run state and `endedAt` (`ReadKey`), not on every history
+  change: each new end while open is read, even a run that started and ended
+  between two snapshots, and a session marked unread while open stays unread
+  until reopened or it ends again. The Dock badge counts records with
   `isUnread || attention != nil`, including pending agent questions, counting each
   record once, and clears at zero.
   `AppDelegate.observeStatus` tracks the history snapshot to keep it current.

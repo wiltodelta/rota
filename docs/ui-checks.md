@@ -13,6 +13,12 @@ in another guest. In a fresh guest, run `git init` over the transferred sources
 (preparation hashes `git ls-files`), compile `scripts/ui-driver.swift` there, and
 write `prepared.json` with `ui_preparation.fingerprint` over the guest repository,
 bundle and driver before `ui-suite.py --artifacts`.
+The suite first runs `uv run macaudit.py scope`, so the guest also needs `uv` on
+`PATH` and `macaudit.py` at `ROTA_MACAUDIT` (default: the `claude-config`
+`ui-audit-macos` path under the guest home). Change the display before
+transferring files: a `lume stop` can drop writes not yet synced to disk. A
+fresh Cua guest can raise a "Cua Spacesd" screen-recording prompt over Rota
+mid-run (`Rota did not become active`); allow it in the guest and rerun.
 `--host` is reserved for explicitly agreed host diagnostics.
 Guest execution suppresses the keyboard and mouse notice.
 
