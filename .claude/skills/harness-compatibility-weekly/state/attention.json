@@ -39,24 +39,24 @@
     "CODEX-MCP-TOOL-ERROR": {
       "status": "pending",
       "summary": "CodexItemOutput drops mcpToolCall.error.message on failed or declined MCP tool calls",
-      "action": "Authorize a separate implementation and verification task to record mcpToolCall.error as TranscriptItemKind::Error in CodexItemOutput",
+      "action": "Operator approved a separate implementation and verification task on 2026-11-29; implementation remains pending",
       "source": ".claude/harness-compatibility-weekly.md#codex-mcp-tool-error-сохранять-ошибки-mcp-вызовов-в-codexitemoutput",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:37:55Z",
+      "updated_at": "2026-11-29T23:40:07Z",
       "question_asked_at": "2026-11-29T23:37:27Z",
-      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z",
+      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z; operator approved the separate task in the same session at 2026-11-29T23:39:20Z",
       "resolution": null,
       "resolved_at": null
     },
     "CODEX-RESUME-EXCLUDE-TURNS": {
       "status": "pending",
       "summary": "CodexDaemonRun calls thread/resume without excludeTurns: true on paginated threads, hitting deprecated full-history hydration",
-      "action": "Authorize a separate implementation and verification task to pass excludeTurns: true in CodexDaemonRun thread/resume",
+      "action": "Operator approved a separate implementation and verification task on 2026-11-29; implementation remains pending",
       "source": ".claude/harness-compatibility-weekly.md#codex-resume-exclude-turns-исключать-устаревшую-полную-историю-из-threadresume",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:37:55Z",
+      "updated_at": "2026-11-29T23:40:07Z",
       "question_asked_at": "2026-11-29T23:37:27Z",
-      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z",
+      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z; operator approved the separate task in the same session at 2026-11-29T23:39:20Z",
       "resolution": null,
       "resolved_at": null
     }
