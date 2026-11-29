@@ -42,9 +42,9 @@
       "action": "Authorize a separate implementation and verification task to record mcpToolCall.error as TranscriptItemKind::Error in CodexItemOutput",
       "source": ".claude/harness-compatibility-weekly.md#codex-mcp-tool-error-сохранять-ошибки-mcp-вызовов-в-codexitemoutput",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:35:19Z",
-      "question_asked_at": null,
-      "question_source": null,
+      "updated_at": "2026-11-29T23:37:55Z",
+      "question_asked_at": "2026-11-29T23:37:27Z",
+      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z",
       "resolution": null,
       "resolved_at": null
     },
@@ -54,9 +54,9 @@
       "action": "Authorize a separate implementation and verification task to pass excludeTurns: true in CodexDaemonRun thread/resume",
       "source": ".claude/harness-compatibility-weekly.md#codex-resume-exclude-turns-исключать-устаревшую-полную-историю-из-threadresume",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:35:19Z",
-      "question_asked_at": null,
-      "question_source": null,
+      "updated_at": "2026-11-29T23:37:55Z",
+      "question_asked_at": "2026-11-29T23:37:27Z",
+      "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z",
       "resolution": null,
       "resolved_at": null
     }
