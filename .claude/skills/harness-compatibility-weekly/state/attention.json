@@ -35,6 +35,30 @@
       "question_source": "Antigravity session c0068ed5-f78a-425f-bb82-fda1d81999f0: harness-compatibility-weekly, ask_question delivered 2026-11-15T19:20:54Z; operator approved the separate task in the same session at 2026-11-15T19:21:52Z",
       "resolution": null,
       "resolved_at": null
+    },
+    "CODEX-MCP-TOOL-ERROR": {
+      "status": "pending",
+      "summary": "CodexItemOutput drops mcpToolCall.error.message on failed or declined MCP tool calls",
+      "action": "Authorize a separate implementation and verification task to record mcpToolCall.error as TranscriptItemKind::Error in CodexItemOutput",
+      "source": ".claude/harness-compatibility-weekly.md#codex-mcp-tool-error-сохранять-ошибки-mcp-вызовов-в-codexitemoutput",
+      "first_seen_at": "2026-11-29T23:35:19Z",
+      "updated_at": "2026-11-29T23:35:19Z",
+      "question_asked_at": null,
+      "question_source": null,
+      "resolution": null,
+      "resolved_at": null
+    },
+    "CODEX-RESUME-EXCLUDE-TURNS": {
+      "status": "pending",
+      "summary": "CodexDaemonRun calls thread/resume without excludeTurns: true on paginated threads, hitting deprecated full-history hydration",
+      "action": "Authorize a separate implementation and verification task to pass excludeTurns: true in CodexDaemonRun thread/resume",
+      "source": ".claude/harness-compatibility-weekly.md#codex-resume-exclude-turns-исключать-устаревшую-полную-историю-из-threadresume",
+      "first_seen_at": "2026-11-29T23:35:19Z",
+      "updated_at": "2026-11-29T23:35:19Z",
+      "question_asked_at": null,
+      "question_source": null,
+      "resolution": null,
+      "resolved_at": null
     }
   }
 }

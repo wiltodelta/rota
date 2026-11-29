@@ -1,3 +1,12 @@
+## 2026-11-29T23:35:00Z - таймаут AntigravityCatalog под высокой параллельной нагрузкой
+
+applied: github-releases-auth-resolved helped - codex-release получен штатным авторизованным запросом со статусом 200 без ручного обхода через gh api.
+id: antigravity-catalog-contention-deadline
+cue: `scripts/check-harnesses.sh` падает на `installed_model_metadata_without_generation` с `Some Antigravity model families could not be verified` после выполнения свыше 75 секунд.
+lesson: Проверить текущую нагрузку хоста (`uptime`) и параллельные процессы агентов, прежде чем считать сбой регрессией каталога или оставлять `installed-*` в `unavailable`; при высокой конкурентной нагрузке дождаться её спада и повторить `scripts/check-harnesses.sh` и `collect --contracts-ok`, так как `AntigravityCatalog::read_result` запускает `2 + 2*N` отдельных процессов `agy` внутри жёсткого лимита 75 с.
+evidence: При `load averages: 125.11 154.11 156.68` первый запуск `installed_model_metadata_without_generation` завершился за `88.62s` с паникой `Some Antigravity model families could not be verified` (одиночный вызов `agy -p /model` занимал до `26.72s`), тогда как после снижения `load average` до `11.56` повторный прогон `scripts/check-harnesses.sh` завершился за `41.04s` с кодом `0` и подтвердил все 11 семейств `agy 1.5.20`.
+confidence: high, задержка изолирована таймингом одиночных вызовов `agy -p /model` под конкурентной нагрузкой и подтверждена чистым повторным прогоном без изменений кода.
+
 ## 2026-11-22T19:10:00Z - авторизованное чтение GitHub API в harness_review.py
 
 id: github-releases-auth-resolved
