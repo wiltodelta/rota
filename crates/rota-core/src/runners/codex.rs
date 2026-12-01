@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::process::{Child, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use crate::model::{AgentQuestion, HarnessInput, LaunchMode, RunOutcome};
+use crate::model::{AgentQuestion, RunOutcome};
 use crate::rpc::{JsonRpcError, JsonRpcPeer, WebSocketTransport};
 use crate::runners::{CodexAsyncQuestions, LaunchSpec, ProcessLauncher, RunControl};
 use crate::transcript::{RunJournal, TranscriptItemKind};
@@ -25,12 +26,15 @@ pub(super) struct CodexState {
     pub(super) native_active: bool,
     pub(super) native_state_known: bool,
     pub(super) async_questions: CodexAsyncQuestions,
+    pub(super) cancel_recheck: Duration,
 }
 
 pub struct CodexDaemonRun {
     pub(super) spec: LaunchSpec,
     pub(super) journal: Arc<RunJournal>,
     pub(super) state: Mutex<CodexState>,
+    me: Weak<Self>,
+    done: Arc<(Mutex<bool>, Condvar)>,
 }
 
 impl CodexDaemonRun {
@@ -39,7 +43,7 @@ impl CodexDaemonRun {
         if spec.resume.is_some() && !spec.adopt {
             async_questions.sending(&spec.prompt);
         }
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             state: Mutex::new(CodexState {
                 proxy: None,
                 peer,
@@ -55,7 +59,10 @@ impl CodexDaemonRun {
                 native_active: false,
                 native_state_known: spec.resume.is_none(),
                 async_questions,
+                cancel_recheck: Duration::from_secs(15),
             }),
+            me: me.clone(),
+            done: Arc::new((Mutex::new(false), Condvar::new())),
             spec,
             journal,
         })
@@ -140,24 +147,33 @@ impl CodexDaemonRun {
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
+            let _ = child.wait();
             self.finish(RunOutcome::LaunchFailed("Missing proxy pipes".into()), false);
             return;
         };
         let transport = WebSocketTransport::spawn(stdin, stdout);
-        let peer = JsonRpcPeer::new(transport, true);
+        self.attach(Some(child), JsonRpcPeer::new(transport, true));
+    }
+
+    pub(super) fn attach(self: &Arc<Self>, proxy: Option<Child>, peer: Arc<JsonRpcPeer>) {
         {
             let mut g = self.state.lock().unwrap();
-            g.proxy = Some(child);
+            g.proxy = proxy;
             g.peer = Some(Arc::clone(&peer));
         }
+        // A stop that arrived while the proxy launched found nothing to disconnect.
+        if self.journal.is_finished() {
+            self.disconnect();
+            return;
+        }
 
-        let weak_notif = Arc::downgrade(&self);
+        let weak_notif = Arc::downgrade(self);
         peer.set_on_notification(Arc::new(move |method, params| {
             if let Some(me) = weak_notif.upgrade() {
                 me.handle_notification(&method, &params);
             }
         }));
-        let weak_req = Arc::downgrade(&self);
+        let weak_req = Arc::downgrade(self);
         peer.set_on_request_async(Arc::new(move |id, method, params, reply| {
             if let Some(me) = weak_req.upgrade() {
                 me.handle_request(&id, &method, &params, reply);
@@ -165,14 +181,15 @@ impl CodexDaemonRun {
                 reply(None);
             }
         }));
-        let weak_close = Arc::downgrade(&self);
+        let weak_close = Arc::downgrade(self);
         peer.set_on_close(Arc::new(move || {
             if let Some(me) = weak_close.upgrade() {
                 me.finish(RunOutcome::Interrupted, false);
+                me.disconnect();
             }
         }));
 
-        let weak_init = Arc::downgrade(&self);
+        let weak_init = Arc::downgrade(self);
         peer.request(
             "initialize",
             json!({
@@ -187,14 +204,21 @@ impl CodexDaemonRun {
         );
 
         if let Some(secs) = self.spec.timeout_secs {
-            let weak_to = Arc::downgrade(&self);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(me) = weak_to.upgrade() {
-                    me.interrupt(RunOutcome::TimedOut);
-                }
-            });
+            self.spawn_timeout(Duration::from_secs_f64(secs.max(0.0)));
         }
+    }
+
+    pub(super) fn spawn_timeout(self: &Arc<Self>, timeout: Duration) -> JoinHandle<()> {
+        let weak_to = Arc::downgrade(self);
+        let done = Arc::clone(&self.done);
+        std::thread::spawn(move || {
+            if Self::wait_unless_done(&done, timeout) {
+                return;
+            }
+            if let Some(me) = weak_to.upgrade() {
+                me.interrupt(RunOutcome::TimedOut);
+            }
+        })
     }
 
     pub(super) fn interrupt(self: &Arc<Self>, reason: RunOutcome) {
@@ -228,8 +252,12 @@ impl CodexDaemonRun {
 
     fn schedule_cancel_recheck(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
+        let done = Arc::clone(&self.done);
+        let delay = self.state.lock().unwrap().cancel_recheck;
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(15));
+            if Self::wait_unless_done(&done, delay) {
+                return;
+            }
             if let Some(me) = weak.upgrade()
                 && !me.journal.is_finished()
             {
@@ -243,6 +271,16 @@ impl CodexDaemonRun {
                 }
             }
         });
+    }
+
+    /// Sleeps up to `limit`, waking early once the run finishes; true when it finished.
+    fn wait_unless_done(done: &(Mutex<bool>, Condvar), limit: Duration) -> bool {
+        let (flag, wake) = done;
+        let guard = flag.lock().unwrap();
+        let (guard, _) = wake
+            .wait_timeout_while(guard, limit, |finished| !*finished)
+            .unwrap();
+        *guard
     }
 
     pub(super) fn fail(&self, result: Result<Value, JsonRpcError>, step: &str) {
@@ -276,8 +314,14 @@ impl CodexDaemonRun {
             self.journal
                 .line("[rota: message not delivered: the turn did not become ready]");
         }
-        let _ = reopened;
+        // The answer never reached Codex, so its question stays open for the user.
+        for question in reopened {
+            self.journal.ask(question, false, |_| {});
+        }
         self.journal.finish(outcome);
+        let (flag, wake) = &*self.done;
+        *flag.lock().unwrap() = true;
+        wake.notify_all();
     }
 
     pub(super) fn disconnect(&self) {
@@ -305,26 +349,8 @@ impl CodexDaemonRun {
 
 impl RunControl for CodexDaemonRun {
     fn stop(&self) {
-        if self.journal.is_finished() {
-            return;
-        }
-        let (tid, uid, peer, wait_for_turn) = {
-            let mut g = self.state.lock().unwrap();
-            g.stop_reason = Some(RunOutcome::Cancelled);
-            (
-                g.thread_id.clone(),
-                g.turn_id.clone(),
-                g.peer.clone(),
-                g.turn_starting || !g.native_state_known,
-            )
-        };
-        if let (Some(tid), Some(uid)) = (tid, uid) {
-            if let Some(p) = peer {
-                p.request("turn/interrupt", json!({"threadId": tid, "turnId": uid}), |_| {});
-            }
-        } else if !wait_for_turn {
-            self.finish(RunOutcome::Cancelled, true);
-            self.disconnect();
+        if let Some(me) = self.me.upgrade() {
+            me.interrupt(RunOutcome::Cancelled);
         }
     }
 
@@ -333,32 +359,13 @@ impl RunControl for CodexDaemonRun {
             self.journal.undelivered(message);
             return;
         }
-        let (tid, uid, peer) = {
+        {
             let mut g = self.state.lock().unwrap();
             g.async_questions.sending(message);
-            if let (Some(t), Some(u), Some(p)) = (g.thread_id.clone(), g.turn_id.clone(), g.peer.clone()) {
-                (Some(t), Some(u), Some(p))
-            } else {
-                g.pending_messages.push(message.to_string());
-                (None, None, None)
-            }
-        };
-        if let (Some(tid), Some(uid), Some(peer)) = (tid, uid, peer) {
-            self.journal.record(TranscriptItemKind::User, message);
-            let j = Arc::clone(&self.journal);
-            peer.request(
-                "turn/steer",
-                json!({
-                    "threadId": tid,
-                    "expectedTurnId": uid,
-                    "input": HarnessInput::blocks(message, LaunchMode::CodexDaemon),
-                }),
-                move |res| {
-                    if let Err(err) = res {
-                        j.line(&format!("[rota: message not delivered: {}]", err.message));
-                    }
-                },
-            );
+            g.pending_messages.push(message.to_string());
+        }
+        if let Some(me) = self.me.upgrade() {
+            me.deliver_pending_messages();
         }
     }
 }

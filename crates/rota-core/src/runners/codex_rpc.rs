@@ -17,18 +17,21 @@ impl CodexDaemonRun {
         reply: AsyncRequestReply,
     ) {
         if !self.owns(params) || self.journal.is_finished() {
-            if let Some(peer) = self.state.lock().unwrap().peer.clone() {
+            let peer = self.state.lock().unwrap().peer.clone();
+            if let Some(peer) = peer {
                 peer.dismiss_request(id);
             }
             return;
         }
         let mut details = params.clone();
-        if let Some(item_id) = params.get("itemId").and_then(Value::as_str)
-            && let Some(item) = self.state.lock().unwrap().approval_items.get(item_id)
-            && let Some(changes) = item.get("changes")
+        let changes = params.get("itemId").and_then(Value::as_str).and_then(|item_id| {
+            let g = self.state.lock().unwrap();
+            g.approval_items.get(item_id)?.get("changes").cloned()
+        });
+        if let Some(changes) = changes
             && let Some(obj) = details.as_object_mut()
         {
-            obj.insert("fileChanges".into(), changes.clone());
+            obj.insert("fileChanges".into(), changes);
         }
         let Some(mut req) = QuestionRequest::codex(method, &details) else {
             reply(None);
@@ -66,7 +69,8 @@ impl CodexDaemonRun {
                         Value::String(s) => s.clone(),
                         other => other.to_string(),
                     };
-                    if let Some(peer) = self.state.lock().unwrap().peer.clone() {
+                    let peer = self.state.lock().unwrap().peer.clone();
+                    if let Some(peer) = peer {
                         peer.dismiss_request(&key);
                     }
                     self.journal.resolve_question(&key);

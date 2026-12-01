@@ -57,13 +57,19 @@ impl CodexDaemonRun {
         let me = Arc::clone(self);
         let params_retry = params.clone();
         peer.request(method, params, move |res| {
-            if allow_unarchive
+            let archived = allow_unarchive
                 && !me.spec.adopt
-                && let Some(id) = &me.spec.resume
-                && let Err(err) = &res
-                && err.message.starts_with(&format!("session {id} is archived."))
-                && let Some(p) = me.state.lock().unwrap().peer.clone()
-            {
+                && me.spec.resume.as_ref().is_some_and(|id| {
+                    res.as_ref()
+                        .is_err_and(|err| err.message.starts_with(&format!("session {id} is archived.")))
+                });
+            // Bind the peer first: a closed peer replies synchronously and the reply locks `state`.
+            let peer = if archived {
+                me.state.lock().unwrap().peer.clone()
+            } else {
+                None
+            };
+            if let (Some(p), Some(id)) = (peer, me.spec.resume.clone()) {
                 let me2 = Arc::clone(&me);
                 p.request("thread/unarchive", json!({"threadId": id}), move |restored| {
                     if restored.is_err() {
@@ -329,12 +335,16 @@ impl CodexDaemonRun {
     }
 
     fn continue_active_turn(self: &Arc<Self>, thread_id: &str, turn_id: &str) {
-        if let Some(reason) = self.state.lock().unwrap().stop_reason.clone() {
+        let (stop_reason, peer) = {
+            let g = self.state.lock().unwrap();
+            (g.stop_reason.clone(), g.peer.clone())
+        };
+        if let Some(reason) = stop_reason {
             self.interrupt(reason);
             return;
         }
         if !self.spec.adopt
-            && let Some(peer) = self.state.lock().unwrap().peer.clone()
+            && let Some(peer) = peer
         {
             let me = Arc::clone(self);
             peer.request(
@@ -356,13 +366,15 @@ impl CodexDaemonRun {
                             me.ask_async(q);
                         }
                         me.fail(res, "turn/steer");
-                    } else if let Some(qid) = me
+                        return;
+                    }
+                    let qid = me
                         .state
                         .lock()
                         .unwrap()
                         .async_questions
-                        .delivered(&me.spec.prompt)
-                    {
+                        .delivered(&me.spec.prompt);
+                    if let Some(qid) = qid {
                         me.journal.resolve_question(&qid);
                     }
                 },
@@ -371,7 +383,7 @@ impl CodexDaemonRun {
         self.deliver_pending_messages();
     }
 
-    fn deliver_pending_messages(self: &Arc<Self>) {
+    pub(super) fn deliver_pending_messages(self: &Arc<Self>) {
         let (thread_id, turn_id, peer, messages) = {
             let mut g = self.state.lock().unwrap();
             let (Some(tid), Some(uid), Some(p)) = (g.thread_id.clone(), g.turn_id.clone(), g.peer.clone())

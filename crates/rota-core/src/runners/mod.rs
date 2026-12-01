@@ -14,6 +14,8 @@ pub mod codex;
 mod codex_rpc;
 mod codex_session;
 pub mod codex_support;
+#[cfg(test)]
+mod codex_tests;
 pub mod discovery;
 pub mod grok;
 pub mod grok_activity;

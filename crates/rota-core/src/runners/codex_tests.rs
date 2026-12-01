@@ -1,0 +1,369 @@
+//! Regression tests for `CodexDaemonRun` driven over a scripted in-memory transport.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::model::{AgentQuestion, LaunchMode, QuestionAnswer, QuestionReceipt, RunOutcome};
+use crate::rpc::{JsonRpcPeer, MessageTransport};
+use crate::runners::{CodexDaemonRun, LaunchSpec, RunControl, RunEvents};
+use crate::transcript::RunJournal;
+
+type Responder = dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync;
+type OnMessage = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
+type OnClose = Arc<dyn Fn() + Send + Sync>;
+
+/// Answers requests synchronously from `send`, like a peer whose replies are already waiting.
+struct FakeTransport {
+    responder: Box<Responder>,
+    handlers: Mutex<Option<(OnMessage, OnClose)>>,
+    methods: Mutex<Vec<String>>,
+}
+
+impl FakeTransport {
+    fn new(
+        responder: impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            responder: Box::new(responder),
+            handlers: Mutex::new(None),
+            methods: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn handlers(&self) -> (OnMessage, OnClose) {
+        self.handlers.lock().unwrap().clone().expect("handlers")
+    }
+
+    fn notify(&self, method: &str, params: Value) {
+        let bytes =
+            serde_json::to_vec(&json!({"jsonrpc": "2.0", "method": method, "params": params})).unwrap();
+        (self.handlers().0)(bytes);
+    }
+
+    fn hang_up(&self) {
+        (self.handlers().1)();
+    }
+
+    fn saw(&self, method: &str) -> bool {
+        self.methods.lock().unwrap().iter().any(|m| m == method)
+    }
+}
+
+impl MessageTransport for FakeTransport {
+    fn set_handlers(&self, on_message: OnMessage, on_close: OnClose) {
+        *self.handlers.lock().unwrap() = Some((on_message, on_close));
+    }
+
+    fn send(&self, message: &[u8]) {
+        let msg: Value = serde_json::from_slice(message).unwrap();
+        let Some(method) = msg.get("method").and_then(Value::as_str) else {
+            return;
+        };
+        self.methods.lock().unwrap().push(method.to_string());
+        let (Some(id), Some(reply)) = (
+            msg.get("id").cloned(),
+            (self.responder)(method, msg.get("params").unwrap_or(&Value::Null)),
+        ) else {
+            return;
+        };
+        let body = match reply {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err(message) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -1, "message": message}}),
+        };
+        (self.handlers().0)(serde_json::to_vec(&body).unwrap());
+    }
+
+    fn close(&self) {}
+}
+
+struct Harness {
+    run: Arc<CodexDaemonRun>,
+    transport: Arc<FakeTransport>,
+    questions: Arc<Mutex<Vec<AgentQuestion>>>,
+    resolved: Arc<Mutex<Vec<String>>>,
+    finished: mpsc::Receiver<RunOutcome>,
+    log: PathBuf,
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.log);
+    }
+}
+
+impl Harness {
+    /// Connects the run; the transport answers `initialize`, so the session starts at once.
+    fn attach(&self, proxy: Option<std::process::Child>) {
+        let peer = JsonRpcPeer::new(Arc::clone(&self.transport) as Arc<dyn MessageTransport>, false);
+        self.run.attach(proxy, peer);
+    }
+}
+
+fn harness(
+    resume: Option<&str>,
+    responder: impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync + 'static,
+) -> Harness {
+    let log = std::env::temp_dir().join(format!("rota-codex-test-{}.log", Uuid::new_v4()));
+    let questions = Arc::new(Mutex::new(Vec::new()));
+    let resolved = Arc::new(Mutex::new(Vec::new()));
+    let (tx, finished) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let mut events = RunEvents::new(
+        |_| {},
+        move |outcome| {
+            let _ = tx.lock().unwrap().send(outcome);
+        },
+    );
+    let q = Arc::clone(&questions);
+    events.question = Arc::new(move |question, _| q.lock().unwrap().push(question));
+    let r = Arc::clone(&resolved);
+    events.question_resolved = Arc::new(move |id| r.lock().unwrap().push(id));
+    let journal = RunJournal::new(File::create(&log).unwrap(), events, None, None);
+    let spec = LaunchSpec {
+        executable: "/usr/bin/false".into(),
+        prompt: "Do the work".into(),
+        arguments: Vec::new(),
+        working_directory: std::env::temp_dir().to_string_lossy().into_owned(),
+        environment: HashMap::new(),
+        mode: LaunchMode::CodexDaemon,
+        timeout_secs: None,
+        log: log.clone(),
+        resume: resume.map(ToOwned::to_owned),
+        model: None,
+        effort: None,
+        notice: None,
+        terminal_transcript: None,
+        adopt: false,
+    };
+    let run = CodexDaemonRun::new(spec, journal, None);
+    let transport = FakeTransport::new(move |method, params| match method {
+        "initialize" => Some(Ok(json!({}))),
+        _ => responder(method, params),
+    });
+    Harness {
+        run,
+        transport,
+        questions,
+        resolved,
+        finished,
+        log,
+    }
+}
+
+/// Runs `body` on its own thread so a self-deadlock fails the test instead of hanging it.
+fn within(limit: Duration, body: impl FnOnce() + Send + 'static) {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        body();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(limit)
+        .expect("the scenario panicked, deadlocked or never finished");
+}
+
+fn eventually(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if check() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    check()
+}
+
+fn fresh_thread(method: &str, _: &Value) -> Option<Result<Value, String>> {
+    match method {
+        "thread/start" => Some(Ok(json!({"thread": {"id": "t1", "status": {"type": "idle"}}}))),
+        _ => None,
+    }
+}
+
+fn resumed_thread(turns: Value) -> impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync {
+    move |method, _| match method {
+        "turn/interrupt" => Some(Ok(json!({}))),
+        "thread/resume" => Some(Ok(json!({"thread": {"id": "t1", "status": {"type": "idle"}}}))),
+        "thread/turns/list" => Some(Ok(json!({"data": turns}))),
+        _ => None,
+    }
+}
+
+fn offer_question(h: &Harness) -> AgentQuestion {
+    h.transport.notify(
+        "item/completed",
+        json!({"threadId": "t1", "item": {
+            "type": "agentMessage", "id": "q1", "text": "Which one?",
+            "questions": [{"title": "Pick", "options": ["a", "b"]}],
+        }}),
+    );
+    let asked = h.questions.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "the agent's question is asked once");
+    asked[0].clone()
+}
+
+fn answer(question: &AgentQuestion) -> String {
+    let values = HashMap::from([("0".to_string(), vec!["a".to_string()])]);
+    QuestionReceipt::message(question, &QuestionAnswer::new("accept", values))
+}
+
+#[test]
+fn stopping_while_resuming_an_active_turn_interrupts_without_deadlock() {
+    within(Duration::from_secs(5), || {
+        let h = harness(
+            Some("t1"),
+            resumed_thread(json!([{"id": "u1", "status": "inProgress", "items": []}])),
+        );
+        h.run.stop();
+        h.attach(None);
+        assert!(
+            h.transport.saw("turn/interrupt"),
+            "the restored turn is interrupted"
+        );
+        h.transport.notify(
+            "turn/completed",
+            json!({"threadId": "t1", "turn": {"id": "u1", "status": "interrupted"}}),
+        );
+        assert_eq!(
+            h.finished.recv_timeout(Duration::from_secs(1)),
+            Ok(RunOutcome::Cancelled)
+        );
+    });
+}
+
+#[test]
+fn restoring_an_archived_session_does_not_deadlock_on_a_synchronous_reply() {
+    within(Duration::from_secs(5), || {
+        let h = harness(Some("t1"), |method, _| match method {
+            "thread/unarchive" => Some(Ok(json!({}))),
+            "thread/resume" => Some(Err("session t1 is archived. Unarchive it first.".into())),
+            _ => None,
+        });
+        h.attach(None);
+        assert!(h.transport.saw("thread/unarchive"));
+        assert_eq!(
+            h.transport
+                .methods
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|m| *m == "thread/resume")
+                .count(),
+            2,
+            "the resume is retried once after the archive is restored"
+        );
+    });
+}
+
+#[test]
+fn stopping_while_history_loads_finishes_after_the_recheck() {
+    let h = harness(Some("t1"), resumed_thread(json!([])));
+    h.run.state.lock().unwrap().cancel_recheck = Duration::from_millis(20);
+    h.run.stop();
+    h.attach(None);
+    assert!(
+        !h.transport.saw("turn/start"),
+        "a stopped session never starts a turn"
+    );
+    assert_eq!(
+        h.finished.recv_timeout(Duration::from_secs(3)),
+        Ok(RunOutcome::Cancelled)
+    );
+}
+
+#[test]
+fn finishing_reasks_a_question_whose_answer_was_not_delivered() {
+    within(Duration::from_secs(5), || {
+        let h = harness(None, fresh_thread);
+        h.attach(None);
+        let question = offer_question(&h);
+        h.run.send(&answer(&question));
+        h.transport.hang_up();
+        assert!(h.finished.recv_timeout(Duration::from_secs(1)).is_ok());
+        let asked = h.questions.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2, "the unanswered question is asked again");
+        assert_eq!(asked[1].id, question.id);
+    });
+}
+
+fn active_turn(
+    steer: Result<Value, String>,
+) -> impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync {
+    move |method, params| match method {
+        "turn/start" => Some(Ok(json!({"turn": {"id": "u1"}}))),
+        "turn/steer" => Some(steer.clone()),
+        _ => fresh_thread(method, params),
+    }
+}
+
+#[test]
+fn steering_an_answer_that_fails_reasks_the_question() {
+    within(Duration::from_secs(5), || {
+        let h = harness(None, active_turn(Err("no active turn".into())));
+        h.attach(None);
+        let question = offer_question(&h);
+        h.run.send(&answer(&question));
+        assert!(h.transport.saw("turn/steer"));
+        let asked = h.questions.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2, "an undelivered answer reopens the question");
+    });
+}
+
+#[test]
+fn steering_an_answer_that_lands_resolves_the_question() {
+    within(Duration::from_secs(5), || {
+        let h = harness(None, active_turn(Ok(json!({}))));
+        h.attach(None);
+        let question = offer_question(&h);
+        h.run.send(&answer(&question));
+        assert_eq!(h.resolved.lock().unwrap().clone(), vec![question.id]);
+    });
+}
+
+fn alive(pid: u32) -> bool {
+    Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[test]
+fn a_closed_connection_reaps_the_proxy() {
+    let child = Command::new("/bin/sleep")
+        .arg("30")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let h = harness(None, active_turn(Ok(json!({}))));
+    h.attach(Some(child));
+    h.transport.hang_up();
+    assert_eq!(
+        h.finished.recv_timeout(Duration::from_secs(1)),
+        Ok(RunOutcome::Interrupted)
+    );
+    let reaped = eventually(Duration::from_secs(3), || !alive(pid));
+    if let Some(mut c) = h.run.state.lock().unwrap().proxy.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    assert!(reaped, "the proxy is killed and waited, not left a zombie");
+}
+
+#[test]
+fn the_timeout_timer_ends_when_the_run_finishes() {
+    let h = harness(None, |_, _| None);
+    let timer = h.run.spawn_timeout(Duration::from_secs(3600));
+    h.run.finish(RunOutcome::Succeeded, true);
+    assert!(
+        eventually(Duration::from_secs(2), || timer.is_finished()),
+        "the timer thread wakes when the run finishes"
+    );
+}
