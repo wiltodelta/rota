@@ -266,7 +266,16 @@ fn grok_catalog_probe_terminates_with_sigterm() {
     let fake = script(dir.path(), "grok", &body);
     let models = GrokCatalog::read(&fake.to_string_lossy(), Duration::from_millis(1500));
     assert!(models.is_none());
-    let text = std::fs::read_to_string(&marker).unwrap_or_default();
+    // The probe is reaped in the background once the read returns.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut text = String::new();
+    while std::time::Instant::now() < deadline {
+        text = std::fs::read_to_string(&marker).unwrap_or_default();
+        if !text.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert_eq!(text.trim(), "term", "the probe must receive SIGTERM first");
 }
 

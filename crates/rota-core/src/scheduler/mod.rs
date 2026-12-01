@@ -84,8 +84,9 @@ pub struct Scheduler {
     pub(crate) online: Arc<AtomicBool>,
     pub(crate) seams: Mutex<SchedulerSeams>,
     pub(crate) state: Mutex<SchedulerState>,
-    /// Serializes read-modify-write of `runs/<routine>.json`; taken before `state`, never under it.
-    pub(crate) history_write: Mutex<()>,
+    /// One lock per routine serializing read-modify-write of its `runs/<routine>.json`; taken
+    /// before `state`, never under it. The map's own lock is held only to look a lock up.
+    pub(crate) history_write: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Serializes writes of `routines.json`; taken before `state`, never under it.
     pub(crate) routines_write: Mutex<()>,
 }
@@ -173,7 +174,7 @@ impl Scheduler {
                 executable_overrides: HashMap::new(),
                 command_path,
             }),
-            history_write: Mutex::new(()),
+            history_write: Mutex::new(HashMap::new()),
             routines_write: Mutex::new(()),
         }))
     }

@@ -168,11 +168,11 @@ impl RunJournal {
             let sz = Self::file_offset(&mut g.output);
             let readable_note = Transcript::readable_durations(&note);
             Self::append_item(&mut g, TranscriptItemKind::Status, &readable_note, None, None, sz);
-            g.closed = true;
             // Release both descriptors now: the journal itself may outlive the run.
             g.output = None;
             g.transcript = None;
         }
+        self.finished_signal.notify_all();
         (self.events.finished)(outcome);
     }
 
@@ -275,9 +275,6 @@ impl RunJournal {
     }
 
     pub(crate) fn write_raw(g: &mut JournalInner, text: &str) {
-        if g.closed {
-            return;
-        }
         let Some(output) = g.output.as_mut() else {
             return;
         };

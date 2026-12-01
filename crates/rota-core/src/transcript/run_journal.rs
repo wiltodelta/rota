@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use rota_platform::Logger;
 
@@ -18,9 +18,8 @@ thread_local! {
 }
 
 pub(crate) struct JournalInner {
-    /// The readable `.log`; `None` once the run finished and released it.
+    /// The readable `.log`; `None` once the run finished and released it, which closes the journal.
     pub(crate) output: Option<File>,
-    pub(crate) closed: bool,
     pub(crate) finished: bool,
     pub(crate) pending_text: String,
     pub(crate) pending_id: Option<usize>,
@@ -36,6 +35,8 @@ pub(crate) struct JournalInner {
 /// Thread-safe writer for one run's `.log` and `.chat.jsonl`, plus once-only finish & RunEvents dispatch.
 pub struct RunJournal {
     pub(crate) inner: Mutex<JournalInner>,
+    /// Notified once `finish` marks the run finished, waking `wait_finished`.
+    pub(crate) finished_signal: Condvar,
     pub(crate) events: RunEvents,
     pub(crate) started_at: Instant,
 }
@@ -81,7 +82,6 @@ impl RunJournal {
         Arc::new(Self {
             inner: Mutex::new(JournalInner {
                 output: Some(output),
-                closed: false,
                 finished: false,
                 pending_text,
                 pending_id,
@@ -93,6 +93,7 @@ impl RunJournal {
                 reported_configuration,
                 source_ids,
             }),
+            finished_signal: Condvar::new(),
             events,
             started_at: Instant::now(),
         })
@@ -129,9 +130,19 @@ impl RunJournal {
         self.inner.lock().unwrap().finished
     }
 
+    /// Sleeps up to `limit`, waking early once the run finishes; true when it finished.
+    pub fn wait_finished(&self, limit: Duration) -> bool {
+        let guard = self.inner.lock().unwrap();
+        let (guard, _) = self
+            .finished_signal
+            .wait_timeout_while(guard, limit, |g| !g.finished)
+            .unwrap();
+        guard.finished
+    }
+
     pub fn line(&self, text: &str) {
         let mut g = self.inner.lock().unwrap();
-        if g.closed {
+        if g.output.is_none() {
             return;
         }
         let source = Self::next_source();
@@ -170,7 +181,7 @@ impl RunJournal {
 
     pub fn record_with_native(&self, kind: TranscriptItemKind, text: &str, native_id: Option<&str>) {
         let mut g = self.inner.lock().unwrap();
-        if g.closed {
+        if g.output.is_none() {
             return;
         }
         if let Some(nid) = native_id
@@ -225,7 +236,7 @@ impl RunJournal {
             return;
         }
         let mut g = self.inner.lock().unwrap();
-        if g.closed {
+        if g.output.is_none() {
             return;
         }
         let source = Self::next_source();

@@ -38,45 +38,30 @@ impl Scheduler {
     pub fn save_routine(&self, mut routine: Routine) -> Result<Routine, String> {
         let now = self.now();
         let tz = self.time_zone();
-        let writing = self.routines_write.lock().unwrap();
-        let g = self.state.lock().unwrap();
-        if let Some(prev) = g.routines.iter().find(|r| r.id == routine.id) {
-            let unchanged = routine.has_same_schedule(prev);
-            routine.scheduled_run_count = if unchanged { prev.scheduled_run_count } else { 0 };
-            routine.schedule_completed_at = if unchanged {
-                prev.schedule_completed_at
+        self.update_routines(|routines| {
+            if let Some(prev) = routines.iter().find(|r| r.id == routine.id) {
+                let unchanged = routine.has_same_schedule(prev);
+                routine.scheduled_run_count = if unchanged { prev.scheduled_run_count } else { 0 };
+                routine.schedule_completed_at = if unchanged {
+                    prev.schedule_completed_at
+                } else {
+                    None
+                };
+            }
+            if routine.is_schedule_complete() {
+                routine.enabled = false;
+            }
+            routine.next_fire = if routine.enabled {
+                routine.next_scheduled_fire(now, &tz)
             } else {
                 None
             };
-        }
-        if routine.is_schedule_complete() {
-            routine.enabled = false;
-        }
-        routine.next_fire = if routine.enabled {
-            routine.next_scheduled_fire(now, &tz)
-        } else {
-            None
-        };
-        let mut next = g.routines.clone();
-        if let Some(pos) = next.iter().position(|r| r.id == routine.id) {
-            next[pos] = routine.clone();
-        } else {
-            next.push(routine.clone());
-        }
-        drop(g);
-        self.store_routines(&next)?;
-        // Merge only this routine: a tick may have moved another routine's next fire meanwhile.
-        let mut g = self.state.lock().unwrap();
-        if let Some(pos) = g.routines.iter().position(|r| r.id == routine.id) {
-            g.routines[pos] = routine.clone();
-        } else {
-            g.routines.push(routine.clone());
-        }
-        g.invalidate_sessions();
-        drop(g);
-        drop(writing);
-        self.bump_revision();
-        Ok(routine)
+            match routines.iter().position(|r| r.id == routine.id) {
+                Some(pos) => routines[pos] = routine.clone(),
+                None => routines.push(routine.clone()),
+            }
+            Ok(routine)
+        })
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Routine, String> {
@@ -154,35 +139,28 @@ impl Scheduler {
         for ctrl in owned_controls {
             ctrl.stop();
         }
-        self.with_history_write(|| self.history.remove_all(id));
+        self.with_history_write(id, || self.history.remove_all(id));
         self.bump_revision();
         Ok(())
     }
 
     pub fn import_routines(&self, routines: Vec<Routine>) -> Result<Vec<Routine>, String> {
-        let writing = self.routines_write.lock().unwrap();
-        let mut next = self.state.lock().unwrap().routines.clone();
-        let mut imported = Vec::with_capacity(routines.len());
-        for mut routine in routines {
-            let base = routine.id.clone();
-            let mut suffix = 2usize;
-            while next.iter().any(|r| r.id == routine.id) {
-                routine.id = format!("{base}-{suffix}");
-                suffix += 1;
+        self.update_routines(|next| {
+            let mut imported = Vec::with_capacity(routines.len());
+            for mut routine in routines {
+                let base = routine.id.clone();
+                let mut suffix = 2usize;
+                while next.iter().any(|r| r.id == routine.id) {
+                    routine.id = format!("{base}-{suffix}");
+                    suffix += 1;
+                }
+                routine.enabled = false;
+                routine.next_fire = None;
+                next.push(routine.clone());
+                imported.push(routine);
             }
-            routine.enabled = false;
-            routine.next_fire = None;
-            next.push(routine.clone());
-            imported.push(routine);
-        }
-        self.store_routines(&next)?;
-        let mut g = self.state.lock().unwrap();
-        g.routines.extend(imported.iter().cloned());
-        g.invalidate_sessions();
-        drop(g);
-        drop(writing);
-        self.bump_revision();
-        Ok(imported)
+            Ok(imported)
+        })
     }
 
     pub fn tick(&self) {

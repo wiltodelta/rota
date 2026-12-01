@@ -134,3 +134,24 @@ fn ending_a_session_drops_the_hook_answers_its_cancellation_left() {
 
     assert!(h.sched.state.lock().unwrap().hook_answers.is_empty());
 }
+
+#[test]
+fn deleting_a_session_whose_agent_outlived_it_names_the_cause() {
+    let h = Harnessed::new();
+    h.routine("agent", "0 9 * * *", Harness::Claude);
+    let record = h.sched.run_now("agent").unwrap();
+    let events = h.launcher.events(0);
+    (events.session)("0c53b5e0-1375-4868-8ab0-540548f087bf".to_string());
+    (events.finished)(RunOutcome::Failed { exit_code: -1 });
+    h.sched.set_session_alive(Arc::new(|_| true));
+
+    let refused = h.sched.delete_session(record.id).unwrap_err();
+    assert!(refused.contains("still running outside Rota"), "{refused}");
+
+    h.sched.set_session_alive(Arc::new(|_| false));
+    h.sched.delete_session(record.id).unwrap();
+    assert_eq!(
+        h.sched.delete_session(record.id).unwrap_err(),
+        "The session is no longer in history."
+    );
+}

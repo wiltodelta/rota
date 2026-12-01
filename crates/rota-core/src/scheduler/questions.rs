@@ -22,10 +22,7 @@ impl Scheduler {
                 reply(QuestionAnswer::cancel());
                 return;
             };
-            let known = record
-                .questions
-                .as_ref()
-                .is_some_and(|qs| qs.iter().any(|q| q.id == question.id));
+            let known = record.has_question(&question.id);
             if let Some(deliv) = g.question_deliveries.get_mut(&run_id) {
                 deliv.remove(&question.id);
             }
@@ -47,11 +44,7 @@ impl Scheduler {
         let question_id = question.id.clone();
         let now = self.now();
         let marked = self.edit_record(run_id, None, EditScope::Active, |record| {
-            if record
-                .questions
-                .as_ref()
-                .is_some_and(|qs| qs.iter().any(|q| q.id == question.id))
-            {
+            if record.has_question(&question.id) {
                 return false;
             }
             record.updated_at = Some(now);
@@ -167,7 +160,7 @@ impl Scheduler {
                 if let Some(qs) = &mut next.questions {
                     qs.retain(|q| q.id != question.id);
                 }
-                next.attention = next.next_question().map(|q| q.title.clone());
+                next.refresh_attention();
             }
         });
         if !delivered {
@@ -178,9 +171,11 @@ impl Scheduler {
                 }
             }
             self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |failed| {
-                let qs = failed.questions.get_or_insert_with(Vec::new);
-                if !qs.iter().any(|q| q.id == question.id) {
-                    qs.push(question.clone());
+                if !failed.has_question(&question.id) {
+                    failed
+                        .questions
+                        .get_or_insert_with(Vec::new)
+                        .push(question.clone());
                 }
                 failed.attention = record.attention.clone();
                 true
@@ -202,18 +197,14 @@ impl Scheduler {
         }
         let now = self.now();
         self.edit_record(run_id, None, EditScope::Any, |record| {
-            if !record
-                .questions
-                .as_ref()
-                .is_some_and(|qs| qs.iter().any(|q| q.id == id))
-            {
+            if !record.has_question(id) {
                 return false;
             }
             record.updated_at = Some(now);
             if let Some(qs) = &mut record.questions {
                 qs.retain(|q| q.id != id);
             }
-            record.attention = record.next_question().map(|q| q.title.clone());
+            record.refresh_attention();
             true
         });
     }
@@ -232,7 +223,7 @@ impl Scheduler {
                         current.questions = None;
                     }
                 }
-                current.attention = current.next_question().map(|q| q.title.clone());
+                current.refresh_attention();
                 true
             });
         }

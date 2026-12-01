@@ -122,7 +122,7 @@ impl RunHistory {
                         if let Some(qs) = &mut record.questions {
                             qs.retain(|q| q.reply_via_message == Some(true));
                         }
-                        record.attention = record.next_question().map(|q| q.title.clone());
+                        record.refresh_attention();
                         if had_blocking && record.questions.as_ref().is_none_or(Vec::is_empty) {
                             record.attention = Some(
                                 "The session was interrupted while waiting for your answer. \

@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::process::{Child, Stdio};
-use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -26,7 +25,6 @@ pub(super) struct CodexState {
     pub(super) native_active: bool,
     pub(super) native_state_known: bool,
     pub(super) async_questions: CodexAsyncQuestions,
-    pub(super) cancel_recheck: Duration,
 }
 
 pub struct CodexDaemonRun {
@@ -34,11 +32,23 @@ pub struct CodexDaemonRun {
     pub(super) journal: Arc<RunJournal>,
     pub(super) state: Mutex<CodexState>,
     me: Weak<Self>,
-    done: Arc<(Mutex<bool>, Condvar)>,
+    /// How long a requested interrupt waits for Codex to confirm before asking again.
+    cancel_recheck: Duration,
 }
 
 impl CodexDaemonRun {
+    pub(super) const CANCEL_RECHECK: Duration = Duration::from_secs(15);
+
     pub fn new(spec: LaunchSpec, journal: Arc<RunJournal>, peer: Option<Arc<JsonRpcPeer>>) -> Arc<Self> {
+        Self::with_cancel_recheck(spec, journal, peer, Self::CANCEL_RECHECK)
+    }
+
+    pub(super) fn with_cancel_recheck(
+        spec: LaunchSpec,
+        journal: Arc<RunJournal>,
+        peer: Option<Arc<JsonRpcPeer>>,
+        cancel_recheck: Duration,
+    ) -> Arc<Self> {
         let mut async_questions = CodexAsyncQuestions::new();
         if spec.resume.is_some() && !spec.adopt {
             async_questions.sending(&spec.prompt);
@@ -59,10 +69,9 @@ impl CodexDaemonRun {
                 native_active: false,
                 native_state_known: spec.resume.is_none(),
                 async_questions,
-                cancel_recheck: Duration::from_secs(15),
             }),
             me: me.clone(),
-            done: Arc::new((Mutex::new(false), Condvar::new())),
+            cancel_recheck,
             spec,
             journal,
         })
@@ -203,21 +212,10 @@ impl CodexDaemonRun {
         );
 
         if let Some(secs) = self.spec.timeout_secs {
-            self.spawn_timeout(Duration::from_secs_f64(secs.max(0.0)));
-        }
-    }
-
-    pub(super) fn spawn_timeout(self: &Arc<Self>, timeout: Duration) -> JoinHandle<()> {
-        let weak_to = Arc::downgrade(self);
-        let done = Arc::clone(&self.done);
-        std::thread::spawn(move || {
-            if Self::wait_unless_done(&done, timeout) {
-                return;
-            }
-            if let Some(me) = weak_to.upgrade() {
+            super::spawn_run_timer(self, &self.journal, super::timeout_limit(secs), |me| {
                 me.interrupt(RunOutcome::TimedOut);
-            }
-        })
+            });
+        }
     }
 
     pub(super) fn interrupt(self: &Arc<Self>, reason: RunOutcome) {
@@ -250,36 +248,16 @@ impl CodexDaemonRun {
     }
 
     fn schedule_cancel_recheck(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let done = Arc::clone(&self.done);
-        let delay = self.state.lock().unwrap().cancel_recheck;
-        std::thread::spawn(move || {
-            if Self::wait_unless_done(&done, delay) {
-                return;
-            }
-            if let Some(me) = weak.upgrade()
-                && !me.journal.is_finished()
-            {
-                me.journal.record(
-                    TranscriptItemKind::Status,
-                    "Codex has not confirmed cancellation; waiting for the native turn",
-                );
-                let reason = me.state.lock().unwrap().stop_reason.clone();
-                if let Some(r) = reason {
-                    me.interrupt(r);
-                }
+        super::spawn_run_timer(self, &self.journal, self.cancel_recheck, |me| {
+            me.journal.record(
+                TranscriptItemKind::Status,
+                "Codex has not confirmed cancellation; waiting for the native turn",
+            );
+            let reason = me.state.lock().unwrap().stop_reason.clone();
+            if let Some(r) = reason {
+                me.interrupt(r);
             }
         });
-    }
-
-    /// Sleeps up to `limit`, waking early once the run finishes; true when it finished.
-    fn wait_unless_done(done: &(Mutex<bool>, Condvar), limit: Duration) -> bool {
-        let (flag, wake) = done;
-        let guard = flag.lock().unwrap();
-        let (guard, _) = wake
-            .wait_timeout_while(guard, limit, |finished| !*finished)
-            .unwrap();
-        *guard
     }
 
     pub(super) fn fail(&self, result: Result<Value, JsonRpcError>, step: &str) {
@@ -318,9 +296,6 @@ impl CodexDaemonRun {
             self.journal.ask(question, false, |_| {});
         }
         self.journal.finish(outcome);
-        let (flag, wake) = &*self.done;
-        *flag.lock().unwrap() = true;
-        wake.notify_all();
     }
 
     pub(super) fn disconnect(&self) {
@@ -331,8 +306,8 @@ impl CodexDaemonRun {
         if let Some(p) = peer {
             p.close();
         }
-        if let Some(mut c) = proxy {
-            std::thread::spawn(move || rota_platform::terminate_child(&mut c, super::CHILD_TERM_GRACE));
+        if let Some(c) = proxy {
+            rota_platform::terminate_child_detached(c, super::CHILD_TERM_GRACE);
         }
     }
 

@@ -1,9 +1,12 @@
 //! Serialized writes of run history and routines.
 //!
 //! Runner threads and control-socket threads call the scheduler concurrently. Every
-//! read-modify-write of `runs/<routine>.json` holds `history_write`, and every write of
-//! `routines.json` holds `routines_write`. Lock order: a write lock first, then `state`;
-//! neither write lock is taken while `state` is held, and no callback runs under either.
+//! read-modify-write of `runs/<routine>.json` holds that routine's `history_write` lock, and every
+//! write of `routines.json` holds `routines_write`. Lock order: a write lock first, then `state`;
+//! no write lock is taken while `state` is held, at most one routine's history lock is held at a
+//! time, and no callback runs under either.
+
+use std::sync::{Arc, Mutex};
 
 use uuid::Uuid;
 
@@ -23,7 +26,8 @@ impl Scheduler {
     /// Saves a whole record. While its session runs, the live copy is written instead, and a
     /// running copy of a session that is no longer active is stale and never overwrites it.
     pub fn save_record(&self, record: &RunRecord) {
-        let guard = self.history_write.lock().unwrap();
+        let lock = self.history_lock(&record.routine_id);
+        let guard = lock.lock().unwrap();
         let to_write = {
             let g = self.state.lock().unwrap();
             match g.active.get(&record.id) {
@@ -53,7 +57,26 @@ impl Scheduler {
     where
         F: FnOnce(&mut RunRecord) -> bool,
     {
-        let guard = self.history_write.lock().unwrap();
+        // A session never changes routine, so its routine names the lock before the edit reads it.
+        let routine_id = match routine_id {
+            Some(rid) => rid.to_string(),
+            None => {
+                let live = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .active
+                    .get(&id)
+                    .map(|r| r.routine_id.clone());
+                match live {
+                    Some(rid) => rid,
+                    None if scope == EditScope::Active => return None,
+                    None => self.stored_record(id, None)?.routine_id,
+                }
+            }
+        };
+        let lock = self.history_lock(&routine_id);
+        let guard = lock.lock().unwrap();
         let mut g = self.state.lock().unwrap();
         let (record, changed) = if let Some(live) = g.active.get_mut(&id) {
             let changed = edit(live);
@@ -65,7 +88,7 @@ impl Scheduler {
             if scope == EditScope::Active {
                 return None;
             }
-            let mut stored = self.stored_record(id, routine_id)?;
+            let mut stored = self.stored_record(id, Some(&routine_id))?;
             let changed = edit(&mut stored);
             (stored, changed)
         };
@@ -84,10 +107,17 @@ impl Scheduler {
         self.edit_record(id, None, EditScope::Active, |_| true);
     }
 
-    /// Runs `body` while no other history write can interleave.
-    pub(crate) fn with_history_write<T>(&self, body: impl FnOnce() -> T) -> T {
-        let _guard = self.history_write.lock().unwrap();
+    /// Runs `body` while no other write of `routine_id`'s history can interleave.
+    pub(crate) fn with_history_write<T>(&self, routine_id: &str, body: impl FnOnce() -> T) -> T {
+        let lock = self.history_lock(routine_id);
+        let _guard = lock.lock().unwrap();
         body()
+    }
+
+    /// The lock serializing writes of `routine_id`'s history.
+    fn history_lock(&self, routine_id: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.history_write.lock().unwrap();
+        Arc::clone(locks.entry(routine_id.to_string()).or_default())
     }
 
     /// The stored copy of `id`, searched in `routine_id`'s history or in every routine's.
@@ -108,7 +138,7 @@ impl Scheduler {
             .find_map(|rid| self.history.records(rid).into_iter().find(|r| r.id == id))
     }
 
-    /// Upserts `record`; the caller holds `history_write`.
+    /// Upserts `record`; the caller holds its routine's history lock.
     fn write_history(&self, record: &RunRecord) {
         let err = self.history.upsert(record).err();
         let mut g = self.state.lock().unwrap();
@@ -126,6 +156,37 @@ impl Scheduler {
             Self::LOG.error(&msg);
             msg
         })
+    }
+
+    /// Applies `edit` to a copy of the routines, saves the copy to `routines.json` and, once saved,
+    /// merges into memory only the routines `edit` added, changed or removed, so a field a tick
+    /// moved meanwhile on another routine survives. Nothing changes when `edit` or the save fails.
+    pub(crate) fn update_routines<T>(
+        &self,
+        edit: impl FnOnce(&mut Vec<Routine>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let writing = self.routines_write.lock().unwrap();
+        let before = self.state.lock().unwrap().routines.clone();
+        let mut next = before.clone();
+        let out = edit(&mut next)?;
+        self.store_routines(&next)?;
+        let mut g = self.state.lock().unwrap();
+        g.routines
+            .retain(|r| before.iter().all(|b| b.id != r.id) || next.iter().any(|n| n.id == r.id));
+        for routine in &next {
+            if before.contains(routine) {
+                continue;
+            }
+            match g.routines.iter().position(|r| r.id == routine.id) {
+                Some(pos) => g.routines[pos] = routine.clone(),
+                None => g.routines.push(routine.clone()),
+            }
+        }
+        g.invalidate_sessions();
+        drop(g);
+        drop(writing);
+        self.bump_revision();
+        Ok(out)
     }
 
     /// Writes the current in-memory routines, never an earlier copy of them.

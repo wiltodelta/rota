@@ -234,7 +234,7 @@ impl TerminalRun {
             return;
         }
         self.capture_child();
-        let owned = {
+        let (owned, root) = {
             let mut g = self.state.lock().unwrap();
             if g.stopping.is_empty()
                 && let Some(child) = g.child
@@ -243,18 +243,14 @@ impl TerminalRun {
                 list.push(child);
                 g.stopping = list;
             }
-            g.stopping.clone()
+            // The lease holds this run's own screen, captured at launch.
+            (g.stopping.clone(), g.lease.as_ref().and_then(|l| l.process))
         };
-        for p in &owned {
-            p.signal(libc::SIGTERM);
+        rota_platform::terminate_processes(owned, Duration::from_secs(2));
+        match root {
+            Some(root) => ScreenRun::quit_session(&self.name, &root),
+            None => ScreenRun::quit(&self.name),
         }
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(2));
-            for p in owned {
-                p.signal(libc::SIGKILL);
-            }
-        });
-        ScreenRun::quit(&self.name);
     }
 
     fn finish(&self, outcome: RunOutcome) {

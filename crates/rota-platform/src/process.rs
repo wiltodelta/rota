@@ -236,6 +236,25 @@ pub fn terminate_child(child: &mut std::process::Child, grace: std::time::Durati
     let _ = child.wait();
 }
 
+/// Ends `child` like `terminate_child` on a background thread, so the caller returns at once.
+pub fn terminate_child_detached(mut child: std::process::Child, grace: std::time::Duration) {
+    std::thread::spawn(move || terminate_child(&mut child, grace));
+}
+
+/// Sends SIGTERM to every process in `list` now and, on a background thread once `grace` passes,
+/// SIGKILL to those still running. Each signal checks the birth time, so a recycled PID is spared.
+pub fn terminate_processes(list: Vec<OwnedProcess>, grace: std::time::Duration) {
+    for p in &list {
+        p.signal(libc::SIGTERM);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(grace);
+        for p in list {
+            p.signal(libc::SIGKILL);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

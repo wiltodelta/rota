@@ -48,7 +48,8 @@ impl GrokCatalog {
         );
         let out = rx.recv_timeout(timeout).ok().flatten();
         peer.close();
-        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+        // The answer is in; reap the probe without making the caller wait for it to exit.
+        rota_platform::terminate_child_detached(child, super::CHILD_TERM_GRACE);
         out
     }
 

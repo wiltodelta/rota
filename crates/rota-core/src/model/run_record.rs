@@ -279,6 +279,17 @@ impl RunRecord {
             .is_some_and(|qs| qs.iter().any(|q| q.reply_via_message != Some(true)))
     }
 
+    pub fn has_question(&self, id: &str) -> bool {
+        self.questions
+            .as_ref()
+            .is_some_and(|qs| qs.iter().any(|q| q.id == id))
+    }
+
+    /// Points `attention` at the next open question, or clears it when none is left.
+    pub fn refresh_attention(&mut self) {
+        self.attention = self.next_question().map(|q| q.title.clone());
+    }
+
     pub fn next_question(&self) -> Option<&AgentQuestion> {
         let qs = self.questions.as_ref()?;
         qs.iter()

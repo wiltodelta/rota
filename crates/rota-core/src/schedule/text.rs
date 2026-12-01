@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -16,18 +16,21 @@ pub enum HourCycle {
 }
 
 impl HourCycle {
-    /// The user's preference from the system region and Date & Time settings.
+    /// The user's preference from the system region and Date & Time settings, read once per process.
     pub fn system() -> Self {
-        if rota_platform::uses_24_hour_clock() {
-            Self::TwentyFour
-        } else {
-            Self::Twelve
-        }
+        static SYSTEM: OnceLock<HourCycle> = OnceLock::new();
+        *SYSTEM.get_or_init(|| {
+            if rota_platform::uses_24_hour_clock() {
+                Self::TwentyFour
+            } else {
+                Self::Twelve
+            }
+        })
     }
 }
 
-/// 0 follows the system; 1 and 2 pin `HourCycle::Twelve` and `HourCycle::TwentyFour`.
-static HOUR_CYCLE_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+/// `None` follows the system; `Some` pins the cycle for the whole process.
+static HOUR_CYCLE_OVERRIDE: Mutex<Option<HourCycle>> = Mutex::new(None);
 
 impl ScheduleText {
     pub const PRESETS: [&'static str; 5] =
@@ -50,29 +53,18 @@ impl ScheduleText {
     /// Pins the hour cycle for the whole process (`None` follows the system again), so tests read
     /// the same text on any Mac.
     pub fn set_hour_cycle_override(cycle: Option<HourCycle>) {
-        let raw = match cycle {
-            None => 0,
-            Some(HourCycle::Twelve) => 1,
-            Some(HourCycle::TwentyFour) => 2,
-        };
-        HOUR_CYCLE_OVERRIDE.store(raw, Ordering::Relaxed);
+        *HOUR_CYCLE_OVERRIDE.lock().unwrap() = cycle;
     }
 
     pub fn hour_cycle() -> HourCycle {
-        match HOUR_CYCLE_OVERRIDE.load(Ordering::Relaxed) {
-            1 => HourCycle::Twelve,
-            2 => HourCycle::TwentyFour,
-            _ => HourCycle::system(),
-        }
+        let pinned = *HOUR_CYCLE_OVERRIDE.lock().unwrap();
+        pinned.unwrap_or_else(HourCycle::system)
     }
 
     /// Plain-language schedule description in English, with times in the user's hour cycle
     /// (`"Every day at 9:00 AM"` or `"Every day at 09:00"`).
     pub fn describe(expression: &str) -> Option<String> {
-        Self::describe_in(expression, Self::hour_cycle())
-    }
-
-    pub fn describe_in(expression: &str, cycle: HourCycle) -> Option<String> {
+        let cycle = Self::hour_cycle();
         let cron = CronSchedule::parse(expression).ok()?;
         let fields: Vec<&str> = cron.expression.split(' ').collect();
         if fields.get(3).copied() != Some("*") {
@@ -173,10 +165,7 @@ impl ScheduleText {
     }
 
     pub fn format_abbreviated_date_time(ts: Timestamp, tz: &TimeZone) -> String {
-        Self::format_abbreviated_date_time_in(ts, tz, Self::hour_cycle())
-    }
-
-    pub fn format_abbreviated_date_time_in(ts: Timestamp, tz: &TimeZone, cycle: HourCycle) -> String {
+        let cycle = Self::hour_cycle();
         let z = ts.to_zoned(tz.clone());
         let mon = Self::MONTH_NAMES[(z.month() as usize).saturating_sub(1)];
         let time = Self::format_time(z.hour() as u8, z.minute() as u8, cycle);

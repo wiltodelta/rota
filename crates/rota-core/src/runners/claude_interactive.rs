@@ -245,12 +245,8 @@ print -r -- $? > {exit_q}",
         self.capture_screen();
         self.journal.session(&self.session);
         if let Some(secs) = self.spec.timeout_secs {
-            let weak = Arc::downgrade(&self);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(r) = weak.upgrade() {
-                    r.end(RunOutcome::TimedOut);
-                }
+            super::spawn_run_timer(&self, &self.journal, super::timeout_limit(secs), |r| {
+                r.end(RunOutcome::TimedOut);
             });
         }
         self.poll_loop();
@@ -367,18 +363,10 @@ print -r -- $? > {exit_q}",
         self.state.lock().unwrap().stopping.clone_from(&owned);
         ScreenRun::type_keys(&self.name, "\x1B");
         let run = Arc::clone(self);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(1));
-            run.quit_screen(root);
-            drop(run);
-            std::thread::sleep(Duration::from_secs(2));
-            for p in &owned {
-                p.signal(libc::SIGTERM);
-            }
-            std::thread::sleep(Duration::from_secs(7));
-            for p in owned {
-                p.signal(libc::SIGKILL);
-            }
+        self.worker
+            .run_after(Duration::from_secs(1), move || run.quit_screen(root));
+        self.worker.run_after(Duration::from_secs(3), move || {
+            rota_platform::terminate_processes(owned, Duration::from_secs(7));
         });
     }
 

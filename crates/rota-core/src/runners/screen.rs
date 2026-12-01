@@ -296,12 +296,8 @@ print -r -- ${{pipestatus[1]}} > {}",
         journal.session(&name);
 
         if let Some(secs) = spec.timeout_secs {
-            let weak = Arc::downgrade(&run);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(r) = weak.upgrade() {
-                    r.end(RunOutcome::TimedOut);
-                }
+            super::spawn_run_timer(&run, &run.journal, super::timeout_limit(secs), |r| {
+                r.end(RunOutcome::TimedOut);
             });
         }
 
@@ -406,16 +402,11 @@ print -r -- ${{pipestatus[1]}} > {}",
             }
             g.children.clone()
         };
-        for child in &owned {
-            child.signal(libc::SIGTERM);
+        rota_platform::terminate_processes(owned, Duration::from_secs(2));
+        match screen {
+            Some(root) => Self::quit_session(&self.name, &root),
+            None => Self::quit(&self.name),
         }
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(2));
-            for child in owned {
-                child.signal(libc::SIGKILL);
-            }
-        });
-        Self::quit(&self.name);
     }
 
     #[cfg(test)]

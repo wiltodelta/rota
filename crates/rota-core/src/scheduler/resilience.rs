@@ -129,7 +129,12 @@ impl Scheduler {
             .map(|r| r.id.clone())
             .collect();
         let now = self.now();
-        let closed = self.with_history_write(|| self.history.close_orphans(&routine_ids, now));
+        let closed: Vec<_> = routine_ids
+            .iter()
+            .flat_map(|rid| {
+                self.with_history_write(rid, || self.history.close_orphans(std::slice::from_ref(rid), now))
+            })
+            .collect();
         for record in closed {
             if self.still_running(&record) {
                 if self.adopt_surviving(&record) {

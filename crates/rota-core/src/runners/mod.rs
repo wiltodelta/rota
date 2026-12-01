@@ -69,6 +69,36 @@ pub use terminal::{NativeTranscript, NativeTranscriptEvent, TerminalRun};
 /// How long a protocol or probe child has to exit after SIGTERM before SIGKILL.
 pub(crate) const CHILD_TERM_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Calls `on_fire` with `run` once `limit` passes, unless the run's journal finishes first, which
+/// wakes and ends the timer at once. The timer never keeps `run` alive.
+pub(crate) fn spawn_run_timer<T, F>(
+    run: &Arc<T>,
+    journal: &Arc<crate::transcript::RunJournal>,
+    limit: std::time::Duration,
+    on_fire: F,
+) where
+    T: Send + Sync + 'static,
+    F: FnOnce(Arc<T>) + Send + 'static,
+{
+    let weak = Arc::downgrade(run);
+    let journal = Arc::clone(journal);
+    std::thread::spawn(move || {
+        if journal.wait_finished(limit) {
+            return;
+        }
+        if let Some(run) = weak.upgrade()
+            && !journal.is_finished()
+        {
+            on_fire(run);
+        }
+    });
+}
+
+/// A run's `timeout_secs` as a timer limit; a negative value fires at once.
+pub(crate) fn timeout_limit(secs: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(secs.max(0.0))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaunchSpec {
     pub executable: String,

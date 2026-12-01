@@ -208,19 +208,32 @@ impl Scheduler {
 
     pub fn delete_session(&self, session_id: Uuid) -> Result<(), String> {
         let Some(stored) = self.current_record(session_id) else {
-            return Err("The session is running or is no longer in history.".to_string());
+            return Err("The session is no longer in history.".to_string());
         };
-        if stored.outcome == RunOutcome::Running
+        let refusal = if stored.outcome == RunOutcome::Running
             || stored.needs_reconciliation == Some(true)
             || self.is_session_active(session_id)
             || self.is_surviving_session(session_id)
-            || self.still_running(&stored)
         {
-            let msg = "The session is running or is no longer in history.".to_string();
+            Some("The session is still running. Stop it before deleting it.")
+        } else if self.still_running(&stored) {
+            // The run ended in Rota, but its agent process outlived it, for example after Rota
+            // lost track of its screen. Deleting would leave that process with no session.
+            Some(
+                "The session's agent is still running outside Rota. Open it with Continue in \
+                 Terminal and quit it, then delete the session.",
+            )
+        } else {
+            None
+        };
+        if let Some(reason) = refusal {
+            let msg = reason.to_string();
             self.state.lock().unwrap().last_error = Some(msg.clone());
             return Err(msg);
         }
-        match self.with_history_write(|| self.history.remove(session_id, &stored.routine_id)) {
+        match self.with_history_write(&stored.routine_id, || {
+            self.history.remove(session_id, &stored.routine_id)
+        }) {
             Ok(true) => {
                 let mut g = self.state.lock().unwrap();
                 g.pending_resumes.remove(&session_id);
@@ -229,7 +242,7 @@ impl Scheduler {
                 self.bump_revision();
                 Ok(())
             }
-            Ok(false) => Err("The session is running or is no longer in history.".to_string()),
+            Ok(false) => Err("The session is no longer in history.".to_string()),
             Err(err) => {
                 let msg = format!("Could not delete the session: {err}");
                 self.state.lock().unwrap().last_error = Some(msg.clone());

@@ -217,12 +217,8 @@ or confirm something"
         );
 
         if let Some(secs) = self.spec.timeout_secs {
-            let weak_to = Arc::downgrade(self);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(me) = weak_to.upgrade() {
-                    me.cancel(RunOutcome::TimedOut);
-                }
+            super::spawn_run_timer(self, &self.journal, super::timeout_limit(secs), |me| {
+                me.cancel(RunOutcome::TimedOut);
             });
         }
     }
@@ -315,20 +311,14 @@ or confirm something"
         if let (Some(sid), Some(peer)) = (sid, peer) {
             peer.notify("session/cancel", json!({"sessionId": sid}));
         }
-        let weak = Arc::downgrade(self);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(15));
-            if let Some(me) = weak.upgrade()
-                && !me.journal.is_finished()
-            {
-                me.journal.record(
-                    TranscriptItemKind::Status,
-                    "Grok has not confirmed cancellation; waiting for the native session",
-                );
-                let r = me.state.lock().unwrap().stop_reason.clone();
-                if let Some(r) = r {
-                    me.cancel(r);
-                }
+        super::spawn_run_timer(self, &self.journal, Duration::from_secs(15), |me| {
+            me.journal.record(
+                TranscriptItemKind::Status,
+                "Grok has not confirmed cancellation; waiting for the native session",
+            );
+            let r = me.state.lock().unwrap().stop_reason.clone();
+            if let Some(r) = r {
+                me.cancel(r);
             }
         });
     }
@@ -376,8 +366,8 @@ or confirm something"
         if let Some(p) = peer {
             p.close();
         }
-        if let Some(mut c) = child {
-            std::thread::spawn(move || rota_platform::terminate_child(&mut c, super::CHILD_TERM_GRACE));
+        if let Some(c) = child {
+            rota_platform::terminate_child_detached(c, super::CHILD_TERM_GRACE);
         }
     }
 }

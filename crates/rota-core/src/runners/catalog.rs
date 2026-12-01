@@ -253,7 +253,8 @@ impl ModelCatalog {
         );
         let models = rx.recv_timeout(timeout).unwrap_or_default();
         peer.close();
-        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+        // The answer is in; reap the probe without making the caller wait for it to exit.
+        rota_platform::terminate_child_detached(child, super::CHILD_TERM_GRACE);
         models
     }
 }
@@ -378,7 +379,8 @@ impl ClaudeConfiguration {
         transport.send(&set_line[..set_line.len().saturating_sub(1)]);
         let _ = rx.recv_timeout(timeout);
         transport.close();
-        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+        // The answer is in; reap the probe without making the caller wait for it to exit.
+        rota_platform::terminate_child_detached(child, super::CHILD_TERM_GRACE);
         let g = state.lock().unwrap();
         g.config.clone().map(|session| Self {
             session,

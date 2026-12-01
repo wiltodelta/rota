@@ -145,12 +145,8 @@ impl AntigravityRun {
 
     fn start_follow_and_timeout(self: &Arc<Self>, cap: Arc<DurableStream>) {
         if let Some(secs) = self.spec.timeout_secs {
-            let weak = Arc::downgrade(self);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(me) = weak.upgrade() {
-                    me.end(RunOutcome::TimedOut);
-                }
+            super::spawn_run_timer(self, &self.journal, super::timeout_limit(secs), |me| {
+                me.end(RunOutcome::TimedOut);
             });
         }
         let r_line = Arc::clone(self);
@@ -432,15 +428,10 @@ Question sync is paused; ask the agent to repeat its question in a message.",
             if g.stop_reason.is_some() {
                 return;
             }
-            if g.capture.is_none() {
-                // Still starting: the launch thread acts on this once agy exists.
-                g.stop_reason = Some(reason);
-                g.closing = true;
+            if g.capture.as_ref().is_some_and(|c| !c.alive()) {
                 return;
             }
-            if !g.capture.as_ref().is_some_and(|c| c.alive()) {
-                return;
-            }
+            // Without a capture agy is still starting: the launch thread acts on this once it exists.
             g.stop_reason = Some(reason);
             g.closing = true;
             g.capture.clone()

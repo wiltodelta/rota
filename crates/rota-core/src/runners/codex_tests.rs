@@ -110,6 +110,14 @@ fn harness(
     resume: Option<&str>,
     responder: impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync + 'static,
 ) -> Harness {
+    harness_with_recheck(resume, CodexDaemonRun::CANCEL_RECHECK, responder)
+}
+
+fn harness_with_recheck(
+    resume: Option<&str>,
+    cancel_recheck: Duration,
+    responder: impl Fn(&str, &Value) -> Option<Result<Value, String>> + Send + Sync + 'static,
+) -> Harness {
     let log = std::env::temp_dir().join(format!("rota-codex-test-{}.log", Uuid::new_v4()));
     let questions = Arc::new(Mutex::new(Vec::new()));
     let resolved = Arc::new(Mutex::new(Vec::new()));
@@ -142,7 +150,7 @@ fn harness(
         terminal_transcript: None,
         adopt: false,
     };
-    let run = CodexDaemonRun::new(spec, journal, None);
+    let run = CodexDaemonRun::with_cancel_recheck(spec, journal, None, cancel_recheck);
     let transport = FakeTransport::new(move |method, params| match method {
         "initialize" => Some(Ok(json!({}))),
         _ => responder(method, params),
@@ -263,8 +271,7 @@ fn restoring_an_archived_session_does_not_deadlock_on_a_synchronous_reply() {
 
 #[test]
 fn stopping_while_history_loads_finishes_after_the_recheck() {
-    let h = harness(Some("t1"), resumed_thread(json!([])));
-    h.run.state.lock().unwrap().cancel_recheck = Duration::from_millis(20);
+    let h = harness_with_recheck(Some("t1"), Duration::from_millis(20), resumed_thread(json!([])));
     h.run.stop();
     h.attach(None);
     assert!(
@@ -360,10 +367,12 @@ fn a_closed_connection_reaps_the_proxy() {
 #[test]
 fn the_timeout_timer_ends_when_the_run_finishes() {
     let h = harness(None, |_, _| None);
-    let timer = h.run.spawn_timeout(Duration::from_secs(3600));
+    let journal = Arc::clone(&h.run.journal);
+    let timer = std::thread::spawn(move || journal.wait_finished(Duration::from_secs(3600)));
     h.run.finish(RunOutcome::Succeeded, true);
     assert!(
         eventually(Duration::from_secs(2), || timer.is_finished()),
         "the timer thread wakes when the run finishes"
     );
+    assert!(timer.join().unwrap(), "the wait reports the finished run");
 }

@@ -9,6 +9,7 @@ use crate::model::{Harness, RunOutcome, SessionConfiguration};
 use crate::rpc::JsonRpcError;
 use crate::runners::{GrokAcpRun, GrokActivity, NativeTranscript, SessionBridge};
 
+#[derive(Default)]
 pub struct GrokRecovery {
     pub activity: GrokActivity,
     pub outcome: Option<RunOutcome>,
@@ -18,31 +19,18 @@ impl GrokRecovery {
     pub fn load(session: &str) -> Self {
         match NativeTranscript::locate(Harness::Grok, session) {
             Some(source) => Self::load_from(&source, session),
-            None => Self {
-                activity: GrokActivity::default(),
-                outcome: None,
-            },
+            None => Self::default(),
         }
     }
 
     /// Replays the session's updates from one native `updates.jsonl`.
     pub fn load_from(source: &Path, session: &str) -> Self {
-        let mut recovery = Self {
-            activity: GrokActivity::default(),
-            outcome: None,
-        };
+        let mut recovery = Self::default();
         let Ok(file) = File::open(source) else {
             return recovery;
         };
         // Bytes per line: an undecodable line is skipped, never the end of the file.
-        let mut reader = BufReader::new(file);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match reader.read_until(b'\n', &mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
+        for line in BufReader::new(file).split(b'\n').map_while(Result::ok) {
             let Ok(row) = serde_json::from_slice::<Value>(&line) else {
                 continue;
             };

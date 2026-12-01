@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jiff::Timestamp;
@@ -30,6 +31,16 @@ fn ts(iso: &str) -> Timestamp {
     iso.parse::<Timestamp>().unwrap()
 }
 
+/// Runs `body` with the process-wide hour cycle pinned to `cycle`; tests that pin it take turns.
+fn with_hour_cycle<T>(cycle: HourCycle, body: impl FnOnce() -> T) -> T {
+    static PINNED: Mutex<()> = Mutex::new(());
+    let _turn = PINNED.lock().unwrap_or_else(PoisonError::into_inner);
+    ScheduleText::set_hour_cycle_override(Some(cycle));
+    let out = body();
+    ScheduleText::set_hour_cycle_override(None);
+    out
+}
+
 #[test]
 fn cron_parses_presets_steps_weekdays_and_rejects_invalid() {
     for preset in ScheduleText::PRESETS {
@@ -44,39 +55,45 @@ fn cron_parses_presets_steps_weekdays_and_rejects_invalid() {
     assert!(CronSchedule::parse("0 9 * 13 *").is_err());
     assert!(CronSchedule::parse("*/0 * * * *").is_err());
 
-    assert_eq!(
-        ScheduleText::describe_in("0 9 * * 1-5", HourCycle::Twelve).as_deref(),
-        Some("Weekdays at 9:00\u{202F}AM")
-    );
-    assert_eq!(
-        ScheduleText::describe_in("30 7 * * *", HourCycle::Twelve).as_deref(),
-        Some("Every day at 7:30\u{202F}AM")
-    );
-    assert_eq!(
-        ScheduleText::describe_in("*/15 * * * *", HourCycle::Twelve).as_deref(),
-        Some("Every 15 minutes")
-    );
+    with_hour_cycle(HourCycle::Twelve, || {
+        assert_eq!(
+            ScheduleText::describe("0 9 * * 1-5").as_deref(),
+            Some("Weekdays at 9:00\u{202F}AM")
+        );
+        assert_eq!(
+            ScheduleText::describe("30 7 * * *").as_deref(),
+            Some("Every day at 7:30\u{202F}AM")
+        );
+        assert_eq!(
+            ScheduleText::describe("*/15 * * * *").as_deref(),
+            Some("Every 15 minutes")
+        );
+    });
 }
 
 #[test]
 fn schedule_times_follow_the_hour_cycle() {
-    assert_eq!(
-        ScheduleText::describe_in("0 9,21 * * *", HourCycle::TwentyFour).as_deref(),
-        Some("Every day at 09:00, 21:00")
-    );
-    assert_eq!(
-        ScheduleText::describe_in("0 9,21 * * *", HourCycle::Twelve).as_deref(),
-        Some("Every day at 9:00\u{202F}AM, 9:00\u{202F}PM")
-    );
     let at = ts("2026-10-12T00:05:00Z");
-    assert_eq!(
-        ScheduleText::format_abbreviated_date_time_in(at, &TimeZone::UTC, HourCycle::TwentyFour),
-        "Oct 12, 2026 at 00:05"
-    );
-    assert_eq!(
-        ScheduleText::format_abbreviated_date_time_in(at, &TimeZone::UTC, HourCycle::Twelve),
-        "Oct 12, 2026 at 12:05\u{202F}AM"
-    );
+    with_hour_cycle(HourCycle::TwentyFour, || {
+        assert_eq!(
+            ScheduleText::describe("0 9,21 * * *").as_deref(),
+            Some("Every day at 09:00, 21:00")
+        );
+        assert_eq!(
+            ScheduleText::format_abbreviated_date_time(at, &TimeZone::UTC),
+            "Oct 12, 2026 at 00:05"
+        );
+    });
+    with_hour_cycle(HourCycle::Twelve, || {
+        assert_eq!(
+            ScheduleText::describe("0 9,21 * * *").as_deref(),
+            Some("Every day at 9:00\u{202F}AM, 9:00\u{202F}PM")
+        );
+        assert_eq!(
+            ScheduleText::format_abbreviated_date_time(at, &TimeZone::UTC),
+            "Oct 12, 2026 at 12:05\u{202F}AM"
+        );
+    });
 }
 
 #[test]

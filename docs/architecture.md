@@ -83,7 +83,8 @@ flowchart LR
   has no folder, uses multiple folders or has no cron equivalent is listed with the reason and cannot
   be picked. Grok Build has nothing to import: its scheduler holds one
   session's `/loop` tasks for at most seven days. `ScheduleText.describe` puts
-  common cron shapes in words for the import list and the schedule field.
+  common cron shapes in words for the import list and the schedule field,
+  with times in the system's 12- or 24-hour clock (read once per launch).
   `Routine.importIdentity` preserves the source's stable id separately from the
   routine's name and local id. Duplicate names receive unused local ids; later
   scans recognize imported records by source identity, including after a rename.
@@ -448,7 +449,8 @@ flowchart LR
     differently (all `_x.ai/session/update`), so its shapes do not show the
     live method names. When the run ends, a lost connection included, Rota
     sends the proxy's process group SIGTERM, escalates to SIGKILL after two
-    seconds and reaps it; model-catalog probes end the same way. A Stop during
+    seconds and reaps it; model-catalog probes end the same way, in the
+    background once their answer is read. A Stop during
     startup also ends a proxy that spawns after it.
   - `ScreenRun` writes a zsh script that runs the command with its output
     `tee`d to the log and writes `${pipestatus[1]}` to an exit file, starts it
@@ -1616,7 +1618,8 @@ The scheduler rechecks those reservations on ticks and before launching or
 continuing work. Scheduled slots skip while reserved; manual starts and chat
 continuations refuse. Open in Terminal attaches to that existing screen rather
 than starting another writer. Close the surviving screen before deleting its
-routine.
+routine; deleting a finished session whose agent still runs is refused with
+that reason rather than a generic one.
 Rota's `screen -X` commands (`ScreenRun.command`, used by the Shell, Terminal
 and interactive Claude runs) have a five-second limit: one hung while Claude
 inside retried an unreachable API, which on the run's queue also held Stop and

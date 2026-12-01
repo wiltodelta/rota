@@ -26,20 +26,12 @@ where
         }
     }
 
-    pub fn serve<R: BufRead, W: Write>(&self, mut reader: R, mut writer: W) {
-        let mut raw = Vec::new();
-        loop {
-            raw.clear();
-            match reader.read_until(b'\n', &mut raw) {
-                Ok(0) => break,
-                Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
-            }
+    pub fn serve<R: BufRead, W: Write>(&self, reader: R, mut writer: W) {
+        for raw in reader.split(b'\n').map_while(Result::ok) {
             // Invalid UTF-8 is repaired, and a line that still isn't a request is skipped, so one bad
             // line never ends the server.
             let line = String::from_utf8_lossy(&raw);
-            let trimmed = line.trim_end_matches(['\n', '\r']);
+            let trimmed = line.trim_end_matches('\r');
             if trimmed.is_empty() {
                 continue;
             }

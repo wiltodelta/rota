@@ -157,7 +157,7 @@ impl Scheduler {
                     "That session cannot take a message now. Answer the blocking question first.".into(),
                 );
             }
-            if !self.deliver_message(&payload, &latest, Self::clear_plain_attention) {
+            if !self.deliver_message(&payload, &latest, RunRecord::refresh_attention) {
                 return Err(self
                     .last_error()
                     .unwrap_or_else(|| "The session did not accept the message.".to_string()));
@@ -185,7 +185,7 @@ impl Scheduler {
         if record.has_blocking_question() {
             return Err("Answer the blocking question before sending a message.".to_string());
         }
-        if !self.deliver_message(message, &record, Self::clear_plain_attention) {
+        if !self.deliver_message(message, &record, RunRecord::refresh_attention) {
             let err = self
                 .last_error()
                 .unwrap_or_else(|| "The session did not accept the message.".to_string());
@@ -196,10 +196,6 @@ impl Scheduler {
     }
 
     /// A message clears the attention mark, keeping the title of a question still pending.
-    pub(crate) fn clear_plain_attention(record: &mut RunRecord) {
-        record.attention = record.next_question().map(|q| q.title.clone());
-    }
-
     /// Delivers `message` into `record`'s session and applies `edit` to the session's copy: the
     /// current live copy while it runs, so questions asked meanwhile survive, or the copy that
     /// continues the finished session.

@@ -285,15 +285,7 @@ impl DurableStream {
         let mut owned = root.descendants();
         owned.push(root);
         *self.stopping.lock().unwrap() = owned.clone();
-        for p in &owned {
-            p.signal(libc::SIGTERM);
-        }
-        std::thread::spawn(move || {
-            std::thread::sleep(kill_delay);
-            for p in owned {
-                p.signal(libc::SIGKILL);
-            }
-        });
+        rota_platform::terminate_processes(owned, kill_delay);
     }
 }
 

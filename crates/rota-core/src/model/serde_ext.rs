@@ -86,6 +86,35 @@ pub mod opt_iso_timestamp {
     }
 }
 
+/// An optional date written as ISO 8601 that also reads the Swift version's files, whose
+/// `JSONEncoder` stored a `Date` as seconds since 2001-01-01 UTC.
+pub mod opt_swift_date {
+    use super::*;
+
+    pub use super::opt_iso_timestamp::serialize;
+
+    /// Seconds from the Unix epoch to the Apple reference date, 2001-01-01T00:00:00Z.
+    const APPLE_REFERENCE_UNIX_SECONDS: f64 = 978_307_200.0;
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Timestamp>, D::Error> {
+        match Option::<Value>::deserialize(deserializer)? {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(raw)) => parse_iso_timestamp(&raw)
+                .map(Some)
+                .ok_or_else(|| serde::de::Error::custom(format!("Invalid ISO 8601 timestamp: {raw}"))),
+            Some(Value::Number(number)) => number
+                .as_f64()
+                .map(|seconds| ((seconds + APPLE_REFERENCE_UNIX_SECONDS) * 1e9).round() as i128)
+                .and_then(|nanos| Timestamp::from_nanosecond(nanos).ok())
+                .map(Some)
+                .ok_or_else(|| {
+                    serde::de::Error::custom(format!("Invalid reference-date timestamp: {number}"))
+                }),
+            Some(other) => Err(serde::de::Error::custom(format!("Invalid timestamp: {other}"))),
+        }
+    }
+}
+
 /// Formats `Uuid` in Swift Foundation uppercase style (`"6F1C2A3B-..."`).
 pub fn uppercase_uuid(id: Uuid) -> String {
     id.hyphenated().to_string().to_ascii_uppercase()

@@ -108,12 +108,8 @@ impl ClaudeStreamRun {
             journal.session(session);
         }
         if let Some(secs) = spec.timeout_secs {
-            let weak = Arc::downgrade(&run);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-                if let Some(r) = weak.upgrade() {
-                    r.end(RunOutcome::TimedOut);
-                }
+            super::spawn_run_timer(&run, &run.journal, super::timeout_limit(secs), |r| {
+                r.end(RunOutcome::TimedOut);
             });
         }
         let r_line = Arc::clone(&run);
