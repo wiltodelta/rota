@@ -10,49 +10,73 @@ use crate::model::serde_ext::uppercase_uuid;
 use crate::model::{AgentQuestion, Harness, QuestionAnswer, QuestionReceipt, RunRecord};
 use crate::runners::{AntigravityQuestionArchive, QuestionReplyFn};
 use crate::scheduler::Scheduler;
+use crate::scheduler::persistence::EditScope;
 
 impl Scheduler {
     pub(crate) fn receive_question(&self, question: AgentQuestion, run_id: Uuid, reply: QuestionReplyFn) {
-        let Some(mut record) = self.current_record(run_id) else {
-            reply(QuestionAnswer::cancel());
-            return;
-        };
-        if !self.is_session_active(run_id) {
-            reply(QuestionAnswer::cancel());
-            return;
-        }
+        let asks_by_reply = question.reply_via_message != Some(true);
         {
             let mut g = self.state.lock().unwrap();
+            let Some(record) = g.active.get(&run_id) else {
+                drop(g);
+                reply(QuestionAnswer::cancel());
+                return;
+            };
+            let known = record
+                .questions
+                .as_ref()
+                .is_some_and(|qs| qs.iter().any(|q| q.id == question.id));
             if let Some(deliv) = g.question_deliveries.get_mut(&run_id) {
                 deliv.remove(&question.id);
             }
-        }
-        if record
-            .questions
-            .as_ref()
-            .is_some_and(|qs| qs.iter().any(|q| q.id == question.id))
-        {
-            return;
-        }
-        if question.reply_via_message != Some(true) {
-            self.state
-                .lock()
-                .unwrap()
-                .question_replies
-                .entry(run_id)
-                .or_default()
-                .insert(question.id.clone(), reply);
+            if known {
+                return;
+            }
+            if asks_by_reply {
+                g.question_replies
+                    .entry(run_id)
+                    .or_default()
+                    .insert(question.id.clone(), Arc::clone(&reply));
+            }
         }
         let body_text = question
             .fields
             .first()
             .map(|f| f.title.clone())
             .unwrap_or_else(|| question.title.clone());
-        let q_title = question.title.clone();
-        let mut qs = record.questions.unwrap_or_default();
-        qs.push(question);
-        record.questions = Some(qs);
-        let marked = self.apply_attention(&record, Some(q_title));
+        let question_id = question.id.clone();
+        let now = self.now();
+        let marked = self.edit_record(run_id, None, EditScope::Active, |record| {
+            if record
+                .questions
+                .as_ref()
+                .is_some_and(|qs| qs.iter().any(|q| q.id == question.id))
+            {
+                return false;
+            }
+            record.updated_at = Some(now);
+            record.attention = Some(question.title.clone());
+            record.questions.get_or_insert_with(Vec::new).push(question);
+            true
+        });
+        let marked = match marked {
+            Some((marked, true)) => marked,
+            Some((_, false)) => return,
+            None => {
+                // The session ended between the two steps, after its questions were cancelled.
+                let owned = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .question_replies
+                    .get_mut(&run_id)
+                    .and_then(|m| m.remove(&question_id));
+                if let Some(owned) = owned {
+                    owned(QuestionAnswer::cancel());
+                }
+                return;
+            }
+        };
         if let Some(notifier) = &self.notifier {
             let routine = self.routine(&marked.routine_id);
             let can_reply = self.accepts_message(&marked);
@@ -137,24 +161,30 @@ impl Scheduler {
             }
         }
         let text = QuestionReceipt::message(question, answer);
-        let mut next = record.clone();
-        if record.harness != Harness::Codex {
-            if let Some(qs) = &mut next.questions {
-                qs.retain(|q| q.id != question.id);
+        let removes_question = record.harness != Harness::Codex;
+        let delivered = self.deliver_message(&text, record, |next| {
+            if removes_question {
+                if let Some(qs) = &mut next.questions {
+                    qs.retain(|q| q.id != question.id);
+                }
+                next.attention = next.next_question().map(|q| q.title.clone());
             }
-            next.attention = next.next_question().map(|q| q.title.clone());
-        }
-        if !self.deliver_message(&text, &next) {
+        });
+        if !delivered {
             {
                 let mut g = self.state.lock().unwrap();
                 if let Some(s) = g.question_deliveries.get_mut(&record.id) {
                     s.remove(&question.id);
                 }
             }
-            let mut failed = self.current_record(record.id).unwrap_or_else(|| record.clone());
-            failed.questions = record.questions.clone();
-            failed.attention = record.attention.clone();
-            self.save_record(&failed);
+            self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |failed| {
+                let qs = failed.questions.get_or_insert_with(Vec::new);
+                if !qs.iter().any(|q| q.id == question.id) {
+                    qs.push(question.clone());
+                }
+                failed.attention = record.attention.clone();
+                true
+            });
             return Err("Could not continue the session. Your question is still pending.".into());
         }
         Ok(())
@@ -170,59 +200,52 @@ impl Scheduler {
                 m.remove(id);
             }
         }
-        let Some(mut record) = self.current_record(run_id) else {
-            return;
-        };
-        if !record
-            .questions
-            .as_ref()
-            .is_some_and(|qs| qs.iter().any(|q| q.id == id))
-        {
-            return;
-        }
-        record.updated_at = Some(self.now());
-        if let Some(qs) = &mut record.questions {
-            qs.retain(|q| q.id != id);
-        }
-        record.attention = record.next_question().map(|q| q.title.clone());
-        {
-            let mut g = self.state.lock().unwrap();
-            if g.active.contains_key(&run_id) {
-                g.active.insert(run_id, record.clone());
+        let now = self.now();
+        self.edit_record(run_id, None, EditScope::Any, |record| {
+            if !record
+                .questions
+                .as_ref()
+                .is_some_and(|qs| qs.iter().any(|q| q.id == id))
+            {
+                return false;
             }
-        }
-        self.save_record(&record);
+            record.updated_at = Some(now);
+            if let Some(qs) = &mut record.questions {
+                qs.retain(|q| q.id != id);
+            }
+            record.attention = record.next_question().map(|q| q.title.clone());
+            true
+        });
     }
 
     pub(crate) fn cancel_questions(&self, record: &RunRecord) {
         let replies: HashMap<String, QuestionReplyFn> = {
             let mut g = self.state.lock().unwrap();
             g.question_deliveries.remove(&record.id);
-            let prefix = format!("{}/", uppercase_uuid(record.id));
-            g.hook_answers.retain(|k, _| !k.starts_with(&prefix));
             g.question_replies.remove(&record.id).unwrap_or_default()
         };
-        if !replies.is_empty()
-            && let Some(mut current) = self.current_record(record.id)
-        {
-            if let Some(qs) = &mut current.questions {
-                qs.retain(|q| q.reply_via_message == Some(true));
-                if qs.is_empty() {
-                    current.questions = None;
+        if !replies.is_empty() {
+            self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |current| {
+                if let Some(qs) = &mut current.questions {
+                    qs.retain(|q| q.reply_via_message == Some(true));
+                    if qs.is_empty() {
+                        current.questions = None;
+                    }
                 }
-            }
-            current.attention = current.next_question().map(|q| q.title.clone());
-            {
-                let mut g = self.state.lock().unwrap();
-                if g.active.contains_key(&current.id) {
-                    g.active.insert(current.id, current.clone());
-                }
-            }
-            self.save_record(&current);
+                current.attention = current.next_question().map(|q| q.title.clone());
+                true
+            });
         }
         for (_, reply) in replies {
             reply(QuestionAnswer::cancel());
         }
+        // After the replies: a hook's reply stores its cancel answer, which no poll will collect.
+        let prefix = format!("{}/", uppercase_uuid(record.id));
+        self.state
+            .lock()
+            .unwrap()
+            .hook_answers
+            .retain(|k, _| !k.starts_with(&prefix));
     }
 
     pub(crate) fn question_command(
@@ -329,14 +352,15 @@ impl Scheduler {
             if updated_questions == questions {
                 continue;
             }
-            record.questions = Some(updated_questions);
-            {
-                let mut g = self.state.lock().unwrap();
-                if g.active.contains_key(&record.id) {
-                    g.active.insert(record.id, record.clone());
+            let attention = record.attention.clone();
+            self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |current| {
+                if current.questions.as_ref() != Some(&questions) {
+                    return false;
                 }
-            }
-            self.save_record(&record);
+                current.questions = Some(updated_questions);
+                current.attention = attention;
+                true
+            });
         }
     }
 }

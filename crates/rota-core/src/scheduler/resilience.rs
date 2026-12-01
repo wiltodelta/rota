@@ -129,7 +129,7 @@ impl Scheduler {
             .map(|r| r.id.clone())
             .collect();
         let now = self.now();
-        let closed = self.history.close_orphans(&routine_ids, now);
+        let closed = self.with_history_write(|| self.history.close_orphans(&routine_ids, now));
         for record in closed {
             if self.still_running(&record) {
                 if self.adopt_surviving(&record) {
@@ -165,9 +165,11 @@ impl Scheduler {
             )
     }
 
-    pub(crate) fn recover(&self, record: &RunRecord, slept_through: bool) {
+    /// Queues a resume or rerun of a run that network loss or sleep cut off. Returns whether
+    /// one was queued; the caller then calls `resume_pending`, after its late messages.
+    pub(crate) fn recover(&self, record: &RunRecord, slept_through: bool) -> bool {
         if record.terminal_state.is_some() {
-            return;
+            return false;
         }
         if record.session_id.is_some() {
             self.state.lock().unwrap().reruns.remove(&record.routine_id);
@@ -177,10 +179,10 @@ impl Scheduler {
             RunOutcome::Interrupted | RunOutcome::Failed { .. }
         );
         if !failed || self.stopped_by_operator(record) {
-            return;
+            return false;
         }
         if !(slept_through || !self.is_online() || self.ended_on_network_error(record)) {
-            return;
+            return false;
         }
         if self.resumable(record) {
             self.state
@@ -194,7 +196,7 @@ impl Scheduler {
                 g.pending_reruns.insert(record.routine_id.clone(), record.trigger);
             }
         }
-        self.resume_pending();
+        true
     }
 
     fn stopped_by_operator(&self, record: &RunRecord) -> bool {

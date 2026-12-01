@@ -2,7 +2,7 @@ use rota_platform::expand_tilde;
 
 use crate::model::{Routine, RunOutcome, RunRecord, RunTrigger};
 use crate::schedule::ScheduleText;
-use crate::scheduler::Scheduler;
+use crate::scheduler::{Scheduler, StartError};
 
 impl Scheduler {
     pub fn create_routine(&self, mut routine: Routine) -> Result<Routine, String> {
@@ -38,7 +38,8 @@ impl Scheduler {
     pub fn save_routine(&self, mut routine: Routine) -> Result<Routine, String> {
         let now = self.now();
         let tz = self.time_zone();
-        let mut g = self.state.lock().unwrap();
+        let writing = self.routines_write.lock().unwrap();
+        let g = self.state.lock().unwrap();
         if let Some(prev) = g.routines.iter().find(|r| r.id == routine.id) {
             let unchanged = routine.has_same_schedule(prev);
             routine.scheduled_run_count = if unchanged { prev.scheduled_run_count } else { 0 };
@@ -62,15 +63,18 @@ impl Scheduler {
         } else {
             next.push(routine.clone());
         }
-        if let Err(err) = self.store.save(&next) {
-            let msg = format!("Could not save routines: {err}");
-            g.last_error = Some(msg.clone());
-            Self::LOG.error(&msg);
-            return Err(msg);
-        }
-        g.routines = next;
-        g.cached_sessions = None;
         drop(g);
+        self.store_routines(&next)?;
+        // Merge only this routine: a tick may have moved another routine's next fire meanwhile.
+        let mut g = self.state.lock().unwrap();
+        if let Some(pos) = g.routines.iter().position(|r| r.id == routine.id) {
+            g.routines[pos] = routine.clone();
+        } else {
+            g.routines.push(routine.clone());
+        }
+        g.invalidate_sessions();
+        drop(g);
+        drop(writing);
         self.bump_revision();
         Ok(routine)
     }
@@ -115,15 +119,19 @@ impl Scheduler {
         for rec in &active_records {
             self.cancel_questions(rec);
         }
+        let writing = self.routines_write.lock().unwrap();
+        let next: Vec<Routine> = self
+            .state
+            .lock()
+            .unwrap()
+            .routines
+            .iter()
+            .filter(|r| r.id != id)
+            .cloned()
+            .collect();
+        self.store_routines(&next)?;
         let owned_controls = {
             let mut g = self.state.lock().unwrap();
-            let next: Vec<Routine> = g.routines.iter().filter(|r| r.id != id).cloned().collect();
-            if let Err(err) = self.store.save(&next) {
-                let msg = format!("Could not save routines: {err}");
-                g.last_error = Some(msg.clone());
-                Self::LOG.error(&msg);
-                return Err(msg);
-            }
             let mut ctrls = Vec::new();
             for rec in &active_records {
                 g.launch_ids.remove(&rec.id);
@@ -138,22 +146,22 @@ impl Scheduler {
             g.pending_resumes.retain(|_, rid| rid != id);
             g.pending_reruns.remove(id);
             g.reruns.remove(id);
-            g.routines = next;
-            g.cached_history.remove(id);
-            g.cached_sessions = None;
+            g.routines.retain(|r| r.id != id);
+            g.invalidate_history(id);
             ctrls
         };
+        drop(writing);
         for ctrl in owned_controls {
             ctrl.stop();
         }
-        self.history.remove_all(id);
+        self.with_history_write(|| self.history.remove_all(id));
         self.bump_revision();
         Ok(())
     }
 
     pub fn import_routines(&self, routines: Vec<Routine>) -> Result<Vec<Routine>, String> {
-        let mut g = self.state.lock().unwrap();
-        let mut next = g.routines.clone();
+        let writing = self.routines_write.lock().unwrap();
+        let mut next = self.state.lock().unwrap().routines.clone();
         let mut imported = Vec::with_capacity(routines.len());
         for mut routine in routines {
             let base = routine.id.clone();
@@ -167,14 +175,12 @@ impl Scheduler {
             next.push(routine.clone());
             imported.push(routine);
         }
-        if let Err(err) = self.store.save(&next) {
-            let msg = format!("Could not save routines: {err}");
-            g.last_error = Some(msg.clone());
-            return Err(msg);
-        }
-        g.routines = next;
-        g.cached_sessions = None;
+        self.store_routines(&next)?;
+        let mut g = self.state.lock().unwrap();
+        g.routines.extend(imported.iter().cloned());
+        g.invalidate_sessions();
         drop(g);
+        drop(writing);
         self.bump_revision();
         Ok(imported)
     }
@@ -214,8 +220,7 @@ impl Scheduler {
                 if due > current {
                     continue;
                 }
-                let busy = g.active.values().any(|a| a.routine_id == id)
-                    || g.surviving_sessions.values().any(|s| s.routine_id == id);
+                let busy = g.is_busy(&id) || g.has_surviving(&id);
                 let lag = current.as_second() - due.as_second();
                 if !g.routines[idx].repeats && busy && lag <= Routine::MISSED_RUN_GRACE_SECS {
                     continue;
@@ -247,7 +252,9 @@ impl Scheduler {
                 } else {
                     RunTrigger::Scheduled
                 };
-                if self.run_routine(&routine, trigger, true).is_err() {
+                // A launch that failed consumed its slot and left its result; only a run refused
+                // before starting keeps the slot due, or a failing routine would launch every tick.
+                if let Err(StartError::Refused(_)) = self.launch_routine(&routine, trigger, true) {
                     let mut g = self.state.lock().unwrap();
                     if let Some(r) = g.routines.iter_mut().find(|r| r.id == routine.id) {
                         r.next_fire = Some(due);
@@ -256,12 +263,7 @@ impl Scheduler {
             }
         }
         if changed {
-            let routines_to_save = self.state.lock().unwrap().routines.clone();
-            if let Err(err) = self.store.save(&routines_to_save) {
-                let msg = format!("Could not save routines: {err}");
-                self.state.lock().unwrap().last_error = Some(msg.clone());
-                Self::LOG.error(&msg);
-            }
+            self.persist_routines();
             self.bump_revision();
         }
     }
@@ -282,27 +284,39 @@ impl Scheduler {
         }
     }
 
+    /// Persists the attempt before launching: a relaunch must not repeat a consumed slot.
     pub(crate) fn reserve_scheduled_run(&self, routine: &Routine) -> bool {
         let now = self.now();
-        let mut g = self.state.lock().unwrap();
-        let Some(index) = g.routines.iter().position(|r| r.id == routine.id) else {
-            return routine.repeats && routine.run_limit.is_none();
+        let writing = self.routines_write.lock().unwrap();
+        let (next, index) = {
+            let g = self.state.lock().unwrap();
+            let Some(index) = g.routines.iter().position(|r| r.id == routine.id) else {
+                return routine.repeats && routine.run_limit.is_none();
+            };
+            if g.routines[index].is_schedule_complete() {
+                return false;
+            }
+            let mut next = g.routines.clone();
+            next[index].scheduled_run_count = next[index].scheduled_run_count.saturating_add(1);
+            if !next[index].repeats || next[index].is_schedule_complete() {
+                next[index].complete_schedule(now);
+            }
+            (next, index)
         };
-        if g.routines[index].is_schedule_complete() {
+        if self.store_routines(&next).is_err() {
             return false;
         }
-        let mut next = g.routines.clone();
-        next[index].scheduled_run_count = next[index].scheduled_run_count.saturating_add(1);
-        if !next[index].repeats || next[index].is_schedule_complete() {
-            next[index].complete_schedule(now);
+        let reserved = &next[index];
+        let mut g = self.state.lock().unwrap();
+        if let Some(current) = g.routines.iter_mut().find(|r| r.id == reserved.id) {
+            current.scheduled_run_count = reserved.scheduled_run_count;
+            if reserved.schedule_completed_at.is_some() {
+                current.complete_schedule(now);
+            }
         }
-        if let Err(err) = self.store.save(&next) {
-            g.last_error = Some(format!("Could not save routines: {err}"));
-            return false;
-        }
-        g.routines = next;
-        g.cached_sessions = None;
+        g.invalidate_sessions();
         drop(g);
+        drop(writing);
         self.bump_revision();
         true
     }

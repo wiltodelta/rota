@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::model::{QuestionAnswer, RunOutcome, RunRecord, RunTrigger, SessionConfiguration, TerminalState};
 use crate::runners::RunEvents;
 use crate::scheduler::Scheduler;
+use crate::scheduler::persistence::EditScope;
 
 impl Scheduler {
     pub const FAILURES_BEFORE_PAUSE: usize = 5;
@@ -103,85 +104,68 @@ impl Scheduler {
     }
 
     pub(crate) fn attach_session(&self, session: &str, run_id: Uuid) {
-        let updated = {
-            let mut g = self.state.lock().unwrap();
-            let Some(rec) = g.active.get_mut(&run_id) else {
-                return;
-            };
+        self.edit_record(run_id, None, EditScope::Active, |rec| {
             rec.session_id = Some(session.to_string());
-            rec.clone()
-        };
-        self.save_record(&updated);
+            true
+        });
     }
 
     fn apply_terminal_state(&self, run_id: Uuid, state: TerminalState) {
         let now = self.now();
-        let updated = {
-            let mut g = self.state.lock().unwrap();
-            let Some(rec) = g.active.get(&run_id) else {
-                return;
-            };
+        let changed = self.edit_record(run_id, None, EditScope::Active, |rec| {
             if rec.terminal_state == Some(state) {
-                return;
+                return false;
             }
-            if state == TerminalState::Working {
-                g.run_starts.insert(run_id, now);
-            }
-            let rec = g.active.get_mut(&run_id).unwrap();
             rec.updated_at = Some(now);
             rec.terminal_state = Some(state);
-            rec.clone()
-        };
-        self.save_record(&updated);
+            true
+        });
+        if state == TerminalState::Working && changed.is_some_and(|(_, changed)| changed) {
+            let mut g = self.state.lock().unwrap();
+            if g.active.contains_key(&run_id) {
+                g.run_starts.insert(run_id, now);
+            }
+        }
     }
 
     fn mark_reconciliation_required(&self, run_id: Uuid) {
-        let updated = {
-            let mut g = self.state.lock().unwrap();
-            let Some(rec) = g.active.get_mut(&run_id) else {
-                return;
-            };
+        self.edit_record(run_id, None, EditScope::Active, |rec| {
             rec.needs_reconciliation = Some(true);
-            rec.clone()
-        };
-        self.save_record(&updated);
+            true
+        });
     }
 
     pub(crate) fn finish_run(&self, run_id: Uuid, outcome: RunOutcome) {
-        let initial = {
-            let g = self.state.lock().unwrap();
-            let Some(rec) = g.active.get(&run_id).cloned() else {
-                return;
-            };
-            rec
+        let Some(initial) = self.state.lock().unwrap().active.get(&run_id).cloned() else {
+            return;
         };
         let routine_id = initial.routine_id.clone();
         self.cancel_questions(&initial);
 
-        let now = self.now();
-        let mut record = self
-            .current_record_in(run_id, Some(&routine_id))
-            .unwrap_or(initial);
-        record.outcome = outcome.clone();
-        record.ended_at = Some(now);
-
-        let (slept, late) = {
+        // Take the live copy and leave `active` in one step: an edit racing this finish either
+        // lands in the copy saved below or finds the session gone and writes nothing.
+        let (mut record, slept, late) = {
             let mut g = self.state.lock().unwrap();
-            g.active.remove(&run_id);
+            let Some(record) = g.active.remove(&run_id) else {
+                return;
+            };
             g.launch_ids.remove(&run_id);
             g.controls.remove(&run_id);
             g.run_starts.remove(&run_id);
             let slept = g.slept_through.remove(&run_id);
             let late = g.late_messages.remove(&run_id);
-            (slept, late)
+            (record, slept, late)
         };
+        record.outcome = outcome.clone();
+        record.ended_at = Some(self.now());
         self.save_record(&record);
 
-        if record.needs_reconciliation == Some(true) {
+        let resume = if record.needs_reconciliation == Some(true) {
             self.reserve_unverified(&record);
+            false
         } else {
-            self.recover(&record, slept);
-        }
+            self.recover(&record, slept)
+        };
         Self::LOG.info(&format!("{routine_id} ended: {}", outcome.title()));
         if let (Some(notifier), Some(routine)) = (&self.notifier, self.routine(&routine_id)) {
             notifier.run_ended(&record, &routine, self.completion_notifications());
@@ -194,6 +178,10 @@ impl Scheduler {
                     "{routine_id}: a late message could not continue the session"
                 ));
             }
+        }
+        // Late messages continue the session first; an automatic "Continue" then finds it active.
+        if resume {
+            self.resume_pending();
         }
     }
 
@@ -257,13 +245,9 @@ impl Scheduler {
         routine_id: &str,
         run_id: Uuid,
     ) {
-        let updated = {
-            let mut g = self.state.lock().unwrap();
-            let Some(record) = g.active.get_mut(&run_id) else {
-                return;
-            };
+        self.edit_record(run_id, None, EditScope::Active, |record| {
             if record.routine_id != routine_id {
-                return;
+                return false;
             }
             let prev = record.clone();
             if let Some(model) = configuration.model {
@@ -292,33 +276,22 @@ impl Scheduler {
                 }
                 record.configurations = Some(marks);
             }
-            if *record == prev {
-                return;
-            }
-            record.clone()
-        };
-        self.save_record(&updated);
+            *record != prev
+        });
     }
 
     fn update_provenance(&self, cli: Option<String>, server: Option<String>, run_id: Uuid, launch_id: Uuid) {
-        let Some(mut record) = self.current_record(run_id) else {
-            return;
-        };
-        if record.execution_id != Some(launch_id) {
-            return;
-        }
-        if let Some(c) = cli {
-            record.cli_version = Some(c);
-        }
-        if let Some(s) = server {
-            record.server_version = Some(s);
-        }
-        {
-            let mut g = self.state.lock().unwrap();
-            if g.active.contains_key(&record.id) {
-                g.active.insert(record.id, record.clone());
+        self.edit_record(run_id, None, EditScope::Any, |record| {
+            if record.execution_id != Some(launch_id) {
+                return false;
             }
-        }
-        self.save_record(&record);
+            if let Some(c) = cli {
+                record.cli_version = Some(c);
+            }
+            if let Some(s) = server {
+                record.server_version = Some(s);
+            }
+            true
+        });
     }
 }

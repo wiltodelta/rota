@@ -1,12 +1,16 @@
 pub mod editing;
 pub mod events;
 pub mod handoff;
+mod launching;
 pub mod messaging;
 pub mod notifier;
+mod persistence;
 pub mod questions;
 pub mod resilience;
 pub mod seams;
 pub mod sessions;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -23,6 +27,8 @@ use crate::runners::{ClaudeUserSettings, LaunchSpec, QuestionReplyFn, RoutineLau
 use crate::storage::{RoutineStore, RunHistory, StorageLocation};
 
 pub use handoff::SessionRestart;
+use launching::LaunchReservation;
+pub(crate) use launching::StartError;
 pub use notifier::{
     SchedulerNotifier, build_routine_added_payload, build_routine_paused_payload, build_run_ended_payload,
     build_session_notified_payload,
@@ -54,6 +60,11 @@ pub(crate) struct SchedulerState {
     pub late_messages: HashMap<Uuid, Vec<String>>,
     pub cached_history: HashMap<String, Vec<RunRecord>>,
     pub cached_sessions: Option<Vec<RunRecord>>,
+    /// Advances on every history change, so a cache fill that started before it is dropped.
+    pub cache_generation: u64,
+    /// Routines between their "already running" check and their entry in `active`, with the
+    /// token of the launch that reserved each.
+    pub launching: HashMap<String, Uuid>,
     pub last_error: Option<String>,
     pub executable_overrides: HashMap<Harness, String>,
     pub command_path: Option<String>,
@@ -73,6 +84,39 @@ pub struct Scheduler {
     pub(crate) online: Arc<AtomicBool>,
     pub(crate) seams: Mutex<SchedulerSeams>,
     pub(crate) state: Mutex<SchedulerState>,
+    /// Serializes read-modify-write of `runs/<routine>.json`; taken before `state`, never under it.
+    pub(crate) history_write: Mutex<()>,
+    /// Serializes writes of `routines.json`; taken before `state`, never under it.
+    pub(crate) routines_write: Mutex<()>,
+}
+
+impl SchedulerState {
+    pub(crate) fn invalidate_history(&mut self, routine_id: &str) {
+        self.cached_history.remove(routine_id);
+        self.invalidate_sessions();
+    }
+
+    pub(crate) fn invalidate_all(&mut self) {
+        self.cached_history.clear();
+        self.invalidate_sessions();
+    }
+
+    pub(crate) fn invalidate_sessions(&mut self) {
+        self.cache_generation += 1;
+        self.cached_sessions = None;
+    }
+
+    /// Whether `routine_id` runs or is being launched.
+    pub(crate) fn is_busy(&self, routine_id: &str) -> bool {
+        self.launching.contains_key(routine_id) || self.active.values().any(|r| r.routine_id == routine_id)
+    }
+
+    /// Whether a native session of `routine_id` outlived Rota or awaits reconciliation.
+    pub(crate) fn has_surviving(&self, routine_id: &str) -> bool {
+        self.surviving_sessions
+            .values()
+            .any(|r| r.routine_id == routine_id)
+    }
 }
 
 impl Scheduler {
@@ -123,10 +167,14 @@ impl Scheduler {
                 late_messages: HashMap::new(),
                 cached_history: HashMap::new(),
                 cached_sessions: None,
+                cache_generation: 0,
+                launching: HashMap::new(),
                 last_error: None,
                 executable_overrides: HashMap::new(),
                 command_path,
             }),
+            history_write: Mutex::new(()),
+            routines_write: Mutex::new(()),
         }))
     }
 
@@ -142,10 +190,7 @@ impl Scheduler {
     }
 
     pub(crate) fn invalidate_caches_and_bump(&self) {
-        let mut g = self.state.lock().unwrap();
-        g.cached_history.clear();
-        g.cached_sessions = None;
-        drop(g);
+        self.state.lock().unwrap().invalidate_all();
         self.bump_revision();
     }
 
@@ -179,9 +224,6 @@ impl Scheduler {
         let Some(routine) = self.routine(routine_id) else {
             return Err(format!("No routine {routine_id}."));
         };
-        if self.is_running(routine_id) {
-            return Err(format!("{routine_id} is already running."));
-        }
         self.run_routine(&routine, RunTrigger::Manual, true)
     }
 
@@ -191,20 +233,45 @@ impl Scheduler {
         trigger: RunTrigger,
         consuming_scheduled_slot: bool,
     ) -> Result<RunRecord, String> {
-        if self.is_running(&routine.id) {
-            return Err(format!("{} is already running.", routine.id));
+        Ok(self.launch_routine(routine, trigger, consuming_scheduled_slot)?)
+    }
+
+    /// Starts `routine`. The "already running" check and the reservation of the routine are one
+    /// step under the state lock, so a tick and `rota run` never launch it twice.
+    pub(crate) fn launch_routine(
+        &self,
+        routine: &Routine,
+        trigger: RunTrigger,
+        consuming_scheduled_slot: bool,
+    ) -> Result<RunRecord, StartError> {
+        self.refresh_surviving_sessions();
+        let token = Uuid::new_v4();
+        {
+            let mut g = self.state.lock().unwrap();
+            if g.is_busy(&routine.id) {
+                return Err(StartError::Refused(format!("{} is already running.", routine.id)));
+            }
+            if g.has_surviving(&routine.id) {
+                let msg =
+                    "This routine still has a native session running. Close it before starting another."
+                        .to_string();
+                g.last_error = Some(msg.clone());
+                return Err(StartError::Refused(msg));
+            }
+            g.launching.insert(routine.id.clone(), token);
         }
-        if self.has_surviving_session(&routine.id) {
-            let msg = "This routine still has a native session running. Close it before starting another."
-                .to_string();
-            self.state.lock().unwrap().last_error = Some(msg.clone());
-            return Err(msg);
-        }
+        let _reservation = LaunchReservation {
+            scheduler: self,
+            routine_id: &routine.id,
+            token,
+        };
         if consuming_scheduled_slot
             && matches!(trigger, RunTrigger::Scheduled | RunTrigger::CatchUp)
             && !self.reserve_scheduled_run(routine)
         {
-            return Err("This schedule is already complete.".to_string());
+            return Err(StartError::Refused(
+                "This schedule is already complete.".to_string(),
+            ));
         }
         let mut record = RunRecord::new(
             routine.id.clone(),
@@ -219,7 +286,7 @@ impl Scheduler {
         record.log_path = Some(log_path.to_string_lossy().into_owned());
         let spec = self.build_spec(routine, &record, routine.harness, &routine.prompt, log_path, None);
         let id = record.id;
-        self.start_launch(record.clone(), spec)?;
+        self.start_launch_reserved(record.clone(), spec, Some(token))?;
         Ok(self.current_record_in(id, Some(&routine.id)).unwrap_or(record))
     }
 
@@ -274,9 +341,22 @@ open Claude Code there once and trust it to run interactively, with computer use
         }
     }
 
-    pub(crate) fn start_launch(&self, mut record: RunRecord, spec: LaunchSpec) -> Result<(), String> {
+    pub(crate) fn start_launch(&self, record: RunRecord, spec: LaunchSpec) -> Result<(), StartError> {
+        self.start_launch_reserved(record, spec, None)
+    }
+
+    /// Launches `record`; `reservation` is the `launching` token its routine holds until the
+    /// record enters `active`.
+    fn start_launch_reserved(
+        &self,
+        mut record: RunRecord,
+        spec: LaunchSpec,
+        reservation: Option<Uuid>,
+    ) -> Result<(), StartError> {
         if self.has_native_conflict(&record) {
-            return Err("Native conversation is already active.".to_string());
+            return Err(StartError::Refused(
+                "Native conversation is already active.".to_string(),
+            ));
         }
         let now = self.now();
         let id = record.id;
@@ -292,32 +372,37 @@ open Claude Code there once and trust it to run interactively, with computer use
         {
             let mut g = self.state.lock().unwrap();
             if g.active.contains_key(&id) {
-                return Err(format!("{} is already running.", record.routine_id));
+                return Err(StartError::Refused(format!(
+                    "{} is already running.",
+                    record.routine_id
+                )));
             }
             g.active.insert(id, record.clone());
             g.launch_ids.insert(id, launch_id);
             g.run_starts.insert(id, now);
-            g.cached_history.remove(&record.routine_id);
-            g.cached_sessions = None;
+            if reservation.is_some() && g.launching.get(&record.routine_id) == reservation.as_ref() {
+                g.launching.remove(&record.routine_id);
+            }
+            g.invalidate_history(&record.routine_id);
         }
         self.bump_revision();
 
         let events = self.build_events(&record, launch_id);
         match self.launcher.launch(spec, events) {
             Ok(control) => {
-                let snapshot = {
+                {
                     let mut g = self.state.lock().unwrap();
                     if g.launch_ids.get(&id) != Some(&launch_id) {
                         return Ok(());
                     }
                     g.controls.insert(id, control);
-                    g.active.get(&id).cloned().unwrap_or(record)
-                };
-                self.save_record(&snapshot);
+                }
+                // The launch may already have reported the session; save what is live, not the copy.
+                self.persist_active(id);
                 Self::LOG.info(&format!(
                     "Started {} on {}",
                     uppercase_uuid(id),
-                    snapshot.harness.as_str()
+                    record.harness.as_str()
                 ));
                 Ok(())
             }
@@ -345,7 +430,7 @@ open Claude Code there once and trust it to run interactively, with computer use
                         notifier.run_ended(&record, &routine, self.completion_notifications());
                     }
                 }
-                Err(err_msg)
+                Err(StartError::LaunchFailed(err_msg))
             }
         }
     }
@@ -399,17 +484,5 @@ open Claude Code there once and trust it to run interactively, with computer use
         for id in ids {
             let _ = self.stop_session(id);
         }
-    }
-
-    pub fn save_record(&self, record: &RunRecord) {
-        let err_opt = self.history.upsert(record).err();
-        let mut g = self.state.lock().unwrap();
-        if let Some(err) = err_opt {
-            g.last_error = Some(format!("Could not save run history: {err}"));
-        }
-        g.cached_history.remove(&record.routine_id);
-        g.cached_sessions = None;
-        drop(g);
-        self.bump_revision();
     }
 }

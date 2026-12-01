@@ -2,37 +2,36 @@ use uuid::Uuid;
 
 use crate::model::{Harness, HarnessMessages, RunOutcome, RunRecord};
 use crate::scheduler::Scheduler;
+use crate::scheduler::persistence::EditScope;
 
 impl Scheduler {
     pub fn records_for(&self, routine_id: &str) -> Vec<RunRecord> {
-        {
+        let generation = {
             let g = self.state.lock().unwrap();
             if let Some(cached) = g.cached_history.get(routine_id) {
                 return cached.clone();
             }
-        }
+            g.cache_generation
+        };
         let read_fn = self.history_reader_fn();
         let records = read_fn(&self.history, routine_id);
         let mut g = self.state.lock().unwrap();
-        g.cached_history.insert(routine_id.to_string(), records.clone());
+        // A save during the read may have left the file newer than `records`.
+        if g.cache_generation == generation {
+            g.cached_history.insert(routine_id.to_string(), records.clone());
+        }
         records
     }
 
     pub fn all_sessions(&self) -> Vec<RunRecord> {
-        {
+        let (generation, routine_ids) = {
             let g = self.state.lock().unwrap();
             if let Some(cached) = &g.cached_sessions {
                 return cached.clone();
             }
-        }
-        let routine_ids: Vec<String> = self
-            .state
-            .lock()
-            .unwrap()
-            .routines
-            .iter()
-            .map(|r| r.id.clone())
-            .collect();
+            let ids: Vec<String> = g.routines.iter().map(|r| r.id.clone()).collect();
+            (g.cache_generation, ids)
+        };
         let mut sessions: Vec<RunRecord> = routine_ids
             .iter()
             .flat_map(|id| self.records_for(id))
@@ -47,7 +46,10 @@ impl Scheduler {
                 std::cmp::Ordering::Equal
             }
         });
-        self.state.lock().unwrap().cached_sessions = Some(sessions.clone());
+        let mut g = self.state.lock().unwrap();
+        if g.cache_generation == generation {
+            g.cached_sessions = Some(sessions.clone());
+        }
         sessions
     }
 
@@ -56,28 +58,12 @@ impl Scheduler {
     }
 
     pub fn current_record_in(&self, id: Uuid, routine_id: Option<&str>) -> Option<RunRecord> {
-        let routine_ids = {
-            let g = self.state.lock().unwrap();
-            if let Some(rid) = routine_id {
-                if let Some(running) = g.active.get(&id)
-                    && running.routine_id == rid
-                {
-                    return Some(running.clone());
-                }
-                vec![rid.to_string()]
-            } else {
-                if let Some(running) = g.active.get(&id) {
-                    return Some(running.clone());
-                }
-                g.routines.iter().map(|r| r.id.clone()).collect()
-            }
-        };
-        for rid in routine_ids {
-            if let Some(found) = self.history.records(&rid).into_iter().find(|r| r.id == id) {
-                return Some(found);
-            }
+        if let Some(running) = self.state.lock().unwrap().active.get(&id)
+            && routine_id.is_none_or(|rid| running.routine_id == rid)
+        {
+            return Some(running.clone());
         }
-        None
+        self.stored_record(id, routine_id)
     }
 
     pub(crate) fn current_record_str(&self, raw: &str, routine_id: Option<&str>) -> Option<RunRecord> {
@@ -85,13 +71,9 @@ impl Scheduler {
         self.current_record_in(id, routine_id)
     }
 
+    /// Whether `routine_id` has a running session or one being launched.
     pub fn is_running(&self, routine_id: &str) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .active
-            .values()
-            .any(|r| r.routine_id == routine_id)
+        self.state.lock().unwrap().is_busy(routine_id)
     }
 
     pub fn is_session_active(&self, session_id: Uuid) -> bool {
@@ -108,12 +90,7 @@ impl Scheduler {
 
     pub fn has_surviving_session(&self, routine_id: &str) -> bool {
         self.refresh_surviving_sessions();
-        self.state
-            .lock()
-            .unwrap()
-            .surviving_sessions
-            .values()
-            .any(|r| r.routine_id == routine_id)
+        self.state.lock().unwrap().has_surviving(routine_id)
     }
 
     pub fn active_record(&self, routine_id: &str) -> Option<RunRecord> {
@@ -197,15 +174,21 @@ impl Scheduler {
         if stored.model == model && stored.effort == effort {
             return Ok(stored);
         }
-        if stored.configurations.is_none() && (stored.reported_model.is_some() || stored.model.is_some()) {
-            stored.configurations = Some(vec![stored.reported_mark(0)]);
+        let configured = self.edit_record(session_id, Some(&stored.routine_id), EditScope::Any, |record| {
+            if record.configurations.is_none() && (record.reported_model.is_some() || record.model.is_some())
+            {
+                record.configurations = Some(vec![record.reported_mark(0)]);
+            }
+            record.model = model;
+            record.effort = effort;
+            record.reported_model = None;
+            record.reported_model_title = None;
+            record.reported_effort = None;
+            true
+        });
+        if let Some((record, _)) = configured {
+            stored = record;
         }
-        stored.model = model;
-        stored.effort = effort;
-        stored.reported_model = None;
-        stored.reported_model_title = None;
-        stored.reported_effort = None;
-        self.save_record(&stored);
         Ok(stored)
     }
 
@@ -237,12 +220,11 @@ impl Scheduler {
             self.state.lock().unwrap().last_error = Some(msg.clone());
             return Err(msg);
         }
-        match self.history.remove(session_id, &stored.routine_id) {
+        match self.with_history_write(|| self.history.remove(session_id, &stored.routine_id)) {
             Ok(true) => {
                 let mut g = self.state.lock().unwrap();
                 g.pending_resumes.remove(&session_id);
-                g.cached_history.remove(&stored.routine_id);
-                g.cached_sessions = None;
+                g.invalidate_history(&stored.routine_id);
                 drop(g);
                 self.bump_revision();
                 Ok(())

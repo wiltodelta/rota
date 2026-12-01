@@ -688,6 +688,16 @@ native `NavigationSplitView`, `.glassEffect(.regular.interactive())`,
 `GlassEffectContainer`, `WindowToolbarOverlay`, `MenuBarPanel` and system menus
 at 0% idle CPU with cached in-memory row state during scrolling.
 
+Runner and control-socket threads call the Rust `Scheduler` concurrently, so it
+restores the serialization the Swift main actor gave. A routine is reserved under
+the state lock between its "already running" check and its entry in `active`.
+Every history read-modify-write holds one history lock and edits the session's
+current copy (`edit_record`): the live copy while it runs, the stored copy after;
+a running copy of a session that has finished is never written. Routine writes
+hold a routines lock and merge into the current list. A cache fill that started
+before a history change is discarded. Neither lock is held across a launch or a
+runner callback.
+
 `ImportSheet` separates the fixed search header and action footer from the
 scrolling source groups. It is 640 x 500 pt and fits the 820 x 520 pt minimum content size.
 Search matches names, folders and source apps; imported routines are hidden

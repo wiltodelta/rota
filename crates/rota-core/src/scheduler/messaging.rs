@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::model::{ChatMessage, RunOutcome, RunRecord};
 use crate::runners::LaunchSpec;
 use crate::scheduler::Scheduler;
+use crate::scheduler::persistence::EditScope;
 
 impl Scheduler {
     pub fn mark_read(&self, session_id: Uuid) -> Result<RunRecord, String> {
@@ -31,33 +32,24 @@ impl Scheduler {
     }
 
     fn update_stored_read_at(&self, record: &RunRecord, read_at: Option<jiff::Timestamp>) -> RunRecord {
-        let Some(mut stored) = self
-            .history
-            .records(&record.routine_id)
-            .into_iter()
-            .find(|r| r.id == record.id)
-        else {
-            return record.clone();
-        };
-        stored.read_at = read_at;
-        self.save_record(&stored);
-        stored
+        self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |stored| {
+            stored.read_at = read_at;
+            true
+        })
+        .map_or_else(|| record.clone(), |(stored, _)| stored)
     }
 
+    /// Sets the session's attention mark on its current copy, live or stored.
     pub(crate) fn apply_attention(&self, record: &RunRecord, message: Option<String>) -> RunRecord {
-        let mut updated = record.clone();
-        if message.is_some() {
-            updated.updated_at = Some(self.now());
-        }
-        updated.attention = message;
-        {
-            let mut g = self.state.lock().unwrap();
-            if g.active.contains_key(&updated.id) {
-                g.active.insert(updated.id, updated.clone());
+        let now = self.now();
+        self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |current| {
+            if message.is_some() {
+                current.updated_at = Some(now);
             }
-        }
-        self.save_record(&updated);
-        updated
+            current.attention = message;
+            true
+        })
+        .map_or_else(|| record.clone(), |(updated, _)| updated)
     }
 
     pub fn dismiss_attention(&self, session_id: Uuid) -> Result<RunRecord, String> {
@@ -157,7 +149,7 @@ impl Scheduler {
         };
 
         let deliver = || -> Result<RunRecord, String> {
-            let Some(mut latest) = self.current_record(session_id) else {
+            let Some(latest) = self.current_record(session_id) else {
                 return Err(format!("No session {session_id}."));
             };
             if !self.accepts_message(&latest) {
@@ -165,8 +157,7 @@ impl Scheduler {
                     "That session cannot take a message now. Answer the blocking question first.".into(),
                 );
             }
-            latest.attention = latest.next_question().map(|q| q.title.clone());
-            if !self.deliver_message(&payload, &latest) {
+            if !self.deliver_message(&payload, &latest, Self::clear_plain_attention) {
                 return Err(self
                     .last_error()
                     .unwrap_or_else(|| "The session did not accept the message.".to_string()));
@@ -188,14 +179,13 @@ impl Scheduler {
     /// Delivers an already-encoded user message (including staged `[RotaAttachment ...]` blocks)
     /// from the UI composer into `session_id`.
     pub fn message_encoded(&self, session_id: Uuid, message: &str) -> Result<RunRecord, String> {
-        let Some(mut record) = self.current_record(session_id) else {
+        let Some(record) = self.current_record(session_id) else {
             return Err(format!("No session {session_id}."));
         };
         if record.has_blocking_question() {
             return Err("Answer the blocking question before sending a message.".to_string());
         }
-        record.attention = record.next_question().map(|q| q.title.clone());
-        if !self.deliver_message(message, &record) {
+        if !self.deliver_message(message, &record, Self::clear_plain_attention) {
             let err = self
                 .last_error()
                 .unwrap_or_else(|| "The session did not accept the message.".to_string());
@@ -205,31 +195,44 @@ impl Scheduler {
             .ok_or_else(|| "The session did not accept the message.".to_string())
     }
 
-    pub(crate) fn deliver_message(&self, message: &str, record: &RunRecord) -> bool {
+    /// A message clears the attention mark, keeping the title of a question still pending.
+    pub(crate) fn clear_plain_attention(record: &mut RunRecord) {
+        record.attention = record.next_question().map(|q| q.title.clone());
+    }
+
+    /// Delivers `message` into `record`'s session and applies `edit` to the session's copy: the
+    /// current live copy while it runs, so questions asked meanwhile survive, or the copy that
+    /// continues the finished session.
+    pub(crate) fn deliver_message(
+        &self,
+        message: &str,
+        record: &RunRecord,
+        edit: impl Fn(&mut RunRecord),
+    ) -> bool {
         if !self.can_message(record) {
             return false;
         }
-        let now = self.now();
-        let live_ctrl = {
-            let mut g = self.state.lock().unwrap();
-            if g.active.contains_key(&record.id) {
-                let Some(ctrl) = g.controls.get(&record.id).cloned() else {
-                    return false;
-                };
-                let mut updated = record.clone();
-                updated.updated_at = Some(now);
-                g.active.insert(record.id, updated.clone());
-                Some((ctrl, updated))
-            } else {
-                None
+        let mut next = record.clone();
+        let running = self.state.lock().unwrap().active.contains_key(&record.id);
+        if running {
+            let Some(ctrl) = self.state.lock().unwrap().controls.get(&record.id).cloned() else {
+                return false;
+            };
+            let now = self.now();
+            let live = self.edit_record(record.id, None, EditScope::Active, |live| {
+                live.updated_at = Some(now);
+                edit(live);
+                true
+            });
+            if live.is_some() {
+                ctrl.send(message);
+                return true;
             }
-        };
-        if let Some((ctrl, updated)) = live_ctrl {
-            ctrl.send(message);
-            self.save_record(&updated);
-            return true;
+            // The session ended meanwhile; continue its finished copy instead.
+            next = self.current_record(record.id).unwrap_or(next);
         }
-        self.continue_session(record, message)
+        edit(&mut next);
+        self.continue_session(&next, message)
     }
 
     pub fn continue_session(&self, record: &RunRecord, message: &str) -> bool {
