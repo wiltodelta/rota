@@ -66,9 +66,9 @@
       "action": "Authorize a separate task to update sources.json to docs.grok.com/build/ Markdown endpoints and probe Grok Build 2.x in isolation before switching off stable 1.0.x",
       "source": ".claude/harness-compatibility-weekly.md#grok-protocol-manifest-перенести-публичный-источник-grok-build-на-docsgrokcom",
       "first_seen_at": "2026-12-01T21:19:09Z",
-      "updated_at": "2026-12-01T21:19:09Z",
-      "question_asked_at": null,
-      "question_source": null,
+      "updated_at": "2026-12-01T21:23:53Z",
+      "question_asked_at": "2026-12-01T21:22:49Z",
+      "question_source": "Antigravity session 49dcbf00-f4a7-44e0-a102-7962e8d4d3b7: harness-compatibility-weekly, ask_question delivered 2026-12-01T21:22:49Z",
       "resolution": null,
       "resolved_at": null
     }

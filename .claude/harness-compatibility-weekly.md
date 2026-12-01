@@ -20,7 +20,7 @@
 
 ### Предлагаемые изменения кода
 
-- [GROK-PROTOCOL-MANIFEST](#grok-protocol-manifest-перенести-публичный-источник-grok-build-на-docsgrokcom): новое предложение (`pending` в [attention.json](skills/harness-compatibility-weekly/state/attention.json)); вопрос оператору задаётся после публикации состояния.
+- [GROK-PROTOCOL-MANIFEST](#grok-protocol-manifest-перенести-публичный-источник-grok-build-на-docsgrokcom): новое предложение (`pending` в [attention.json](skills/harness-compatibility-weekly/state/attention.json)); вопрос оператору доставлен через `ask_question` в этой сессии (`2026-12-01T21:22:49Z`), ожидается ответ.
 - [CODEX-MCP-TOOL-ERROR](#codex-mcp-tool-error-сохранять-ошибки-mcp-вызовов-в-codexitemoutput): статус `pending` в [attention.json](skills/harness-compatibility-weekly/state/attention.json). Одобрено оператором 2026-11-29; реализация ожидается, повторный вопрос не задаётся.
 - [CODEX-RESUME-EXCLUDE-TURNS](#codex-resume-exclude-turns-исключать-устаревшую-полную-историю-из-threadresume): статус `pending` в [attention.json](skills/harness-compatibility-weekly/state/attention.json). Одобрено оператором 2026-11-29; реализация ожидается, повторный вопрос не задаётся.
 - [AGY-ORCHESTRATOR-CATALOG](#agy-orchestrator-catalog-модели-antigravity-без-уровня-effort-и-суффикс-xhigh): статус `pending` в [attention.json](skills/harness-compatibility-weekly/state/attention.json). Одобрено оператором 2026-11-15; оставшиеся части (`ModelOption::strip_effort_suffix` для `" (XHigh)"`, отклонение нестроковых значений `"effort"` при `!adjustable` в `AntigravityCatalog::family` и синтетические тесты/фикстуры) ожидают реализации, повторный вопрос не задаётся.
