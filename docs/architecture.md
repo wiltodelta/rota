@@ -446,7 +446,10 @@ flowchart LR
     (`task-completed-<task id>`) with its text on ordinary `session/update`s
     (grok 1.0.70, live 2026-10-26). The persisted `updates.jsonl` names these
     differently (all `_x.ai/session/update`), so its shapes do not show the
-    live method names.
+    live method names. When the run ends, a lost connection included, Rota
+    sends the proxy's process group SIGTERM, escalates to SIGKILL after two
+    seconds and reaps it; model-catalog probes end the same way. A Stop during
+    startup also ends a proxy that spawns after it.
   - `ScreenRun` writes a zsh script that runs the command with its output
     `tee`d to the log and writes `${pipestatus[1]}` to an exit file, starts it
     with `screen -U -dmS rota-<id>` (`-U` forces UTF-8 decoding when LaunchServices
@@ -1442,7 +1445,9 @@ zero exit without a result is interrupted. A nonzero process exit still fails
 a run whose result said success, but not one the result already ended early. Every queued turn needs its own result: a
 missing follow-up result cannot reuse the first turn's success. Stop and time
 limits terminate the owned CLI
-and escalate to SIGKILL after three seconds if needed.
+and escalate to SIGKILL after three seconds if needed. A Stop while Rota still
+reads `agy`'s model configuration ends the run before `agy` starts, or ends
+`agy` as soon as it has spawned.
 
 Observed on 2026-10-21 and 2026-11-10: after `agy` recovers from an
 `error_message` step during a turn, it still reports that historical error in

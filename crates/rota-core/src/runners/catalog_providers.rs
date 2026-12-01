@@ -24,7 +24,10 @@ impl GrokCatalog {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = cmd.spawn().ok()?;
-        let (stdin, stdout) = (child.stdin.take()?, child.stdout.take()?);
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+            return None;
+        };
         let transport = LineTransport::spawn(stdin, stdout);
         let peer = JsonRpcPeer::new(transport, false);
         let (tx, rx) = mpsc::channel::<Option<Vec<ModelOption>>>();
@@ -45,8 +48,7 @@ impl GrokCatalog {
         );
         let out = rx.recv_timeout(timeout).ok().flatten();
         peer.close();
-        let _ = child.kill();
-        let _ = child.wait();
+        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
         out
     }
 

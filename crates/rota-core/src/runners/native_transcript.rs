@@ -269,7 +269,8 @@ impl NativeTranscript {
             if name.starts_with('.') {
                 continue;
             }
-            if path.is_dir() {
+            // Never descend through a symlink: a link back up the tree would recurse forever.
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 if let Some(hit) = Self::walk_store(&path, harness, session, include_compressed, compressed) {
                     return Some(hit);
                 }

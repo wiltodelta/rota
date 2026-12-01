@@ -218,7 +218,8 @@ impl ClaudeDesktopImport {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // Never descend through a symlink: a link back up the tree would recurse forever.
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 Self::walk_scheduled_tasks(&path, newest);
             } else if path.file_name().and_then(|n| n.to_str()) == Some("scheduled-tasks.json") {
                 let mtime = entry

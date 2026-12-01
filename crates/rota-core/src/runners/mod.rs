@@ -60,6 +60,9 @@ pub use screen::ScreenRun;
 pub use streams::{CommandCapture, DurableStream, SessionBridge, SubagentStatus};
 pub use terminal::{NativeTranscript, NativeTranscriptEvent, TerminalRun};
 
+/// How long a protocol or probe child has to exit after SIGTERM before SIGKILL.
+pub(crate) const CHILD_TERM_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaunchSpec {
     pub executable: String,

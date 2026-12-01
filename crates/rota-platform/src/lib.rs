@@ -20,7 +20,7 @@ pub use log::{LogLevel, Logger};
 pub use notifications::{NotificationPayload, NotificationUserEvent, SystemNotifier};
 pub use power::{NetworkMonitorHandle, PowerEvent, SleepReading, SleepState, system_uptime_seconds};
 pub use prefs::{MemoryPreferences, PreferencesStore, standard_preferences};
-pub use process::{OwnedProcess, owned_process_group, signal_pid_or_group};
+pub use process::{OwnedProcess, owned_process_group, signal_pid_or_group, terminate_child};
 pub use sqlite::{ReadOnlySqlite, SqlValue};
 pub use system_info::{
     ComputerUseAccess, ImageInspection, ProcessResourceReading, inspect_image_bytes, launch_at_login_enabled,

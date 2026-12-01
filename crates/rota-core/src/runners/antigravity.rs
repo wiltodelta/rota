@@ -109,11 +109,28 @@ impl AntigravityRun {
                         worker.journal.line(&format!("[session started, {m}]"));
                     }
                 }
+                // A Stop while reading the configuration ends the run before agy starts.
+                let early_stop = worker.state.lock().unwrap().stop_reason.clone();
+                if let Some(reason) = early_stop {
+                    worker.journal.finish(reason);
+                    return;
+                }
                 let mut args = Self::arguments(applied.resume.as_deref());
                 args.extend(applied.model_flags("--effort"));
                 match DurableStream::spawn(&applied, &args) {
                     Ok(cap) => {
-                        worker.state.lock().unwrap().capture = Some(Arc::clone(&cap));
+                        let stopped = {
+                            let mut g = worker.state.lock().unwrap();
+                            g.capture = Some(Arc::clone(&cap));
+                            g.stop_reason.is_some()
+                        };
+                        if stopped {
+                            // A Stop raced the spawn; end agy now and let its exit finish the run.
+                            worker.start_follow_and_timeout(Arc::clone(&cap));
+                            cap.close_input();
+                            cap.stop(Duration::from_secs(3));
+                            return;
+                        }
                         worker.write_turn(&worker.spec.prompt);
                         worker.start_follow_and_timeout(cap);
                     }
@@ -412,7 +429,16 @@ Question sync is paused; ask the agent to repeat its question in a message.",
         }
         let cap = {
             let mut g = self.state.lock().unwrap();
-            if g.stop_reason.is_some() || !g.capture.as_ref().is_some_and(|c| c.alive()) {
+            if g.stop_reason.is_some() {
+                return;
+            }
+            if g.capture.is_none() {
+                // Still starting: the launch thread acts on this once agy exists.
+                g.stop_reason = Some(reason);
+                g.closing = true;
+                return;
+            }
+            if !g.capture.as_ref().is_some_and(|c| c.alive()) {
                 return;
             }
             g.stop_reason = Some(reason);

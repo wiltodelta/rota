@@ -214,9 +214,71 @@ pub fn signal_pid_or_group(pid: i32, group: Option<i32>, sig: i32) {
     }
 }
 
+/// Ends a child the way `Process.terminate()` did, then reaps it: SIGTERM to its process group
+/// when it leads one (to the process alone otherwise), SIGKILL once `grace` passes, then `wait`.
+/// A child that already exited is only reaped, so a recycled PID is never signalled.
+pub fn terminate_child(child: &mut std::process::Child, grace: std::time::Duration) {
+    if !matches!(child.try_wait(), Ok(None)) {
+        let _ = child.wait();
+        return;
+    }
+    let pid = child.id() as i32;
+    let group = owned_process_group(pid);
+    signal_pid_or_group(pid, group, libc::SIGTERM);
+    let deadline = std::time::Instant::now() + grace;
+    while std::time::Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    signal_pid_or_group(pid, group, libc::SIGKILL);
+    let _ = child.wait();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_marker(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "rota-term-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ))
+    }
+
+    /// Probe and runner children were sent SIGKILL, so a CLI never ran its TERM cleanup.
+    #[test]
+    fn terminate_child_sends_term_to_the_group_and_reaps() {
+        use std::os::unix::process::CommandExt;
+        let marker = temp_marker("trap");
+        let _ = std::fs::remove_file(&marker);
+        let script = format!(
+            "trap 'echo term > \"{}\"; exit 0' TERM; echo ready; while :; do sleep 0.05; done",
+            marker.display()
+        );
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", &script])
+            .stdout(std::process::Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .expect("spawn trap script");
+        let mut ready = [0u8; 6];
+        let _ = std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut ready);
+        let pid = child.id() as i32;
+        terminate_child(&mut child, std::time::Duration::from_secs(3));
+        let text = std::fs::read_to_string(&marker).unwrap_or_default();
+        let _ = std::fs::remove_file(&marker);
+        assert_eq!(
+            text.trim(),
+            "term",
+            "the child must receive SIGTERM before SIGKILL"
+        );
+        // SAFETY: probing a reaped PID; ECHILD proves it is no longer our zombie.
+        let reaped = unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
+        assert_eq!(reaped, -1);
+    }
 
     #[test]
     fn current_process_is_captured_and_exists() {

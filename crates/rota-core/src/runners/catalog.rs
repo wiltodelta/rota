@@ -229,7 +229,7 @@ impl ModelCatalog {
             return Vec::new();
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
+            rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
             return Vec::new();
         };
         let transport = LineTransport::spawn(stdin, stdout);
@@ -253,8 +253,7 @@ impl ModelCatalog {
         );
         let models = rx.recv_timeout(timeout).unwrap_or_default();
         peer.close();
-        let _ = child.kill();
-        let _ = child.wait();
+        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
         models
     }
 }
@@ -333,7 +332,10 @@ impl ClaudeConfiguration {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut child = cmd.spawn().ok()?;
-        let (stdin, stdout) = (child.stdin.take()?, child.stdout.take()?);
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+            return None;
+        };
         let transport = LineTransport::spawn(stdin, stdout);
 
         #[derive(Default)]
@@ -376,8 +378,7 @@ impl ClaudeConfiguration {
         transport.send(&set_line[..set_line.len().saturating_sub(1)]);
         let _ = rx.recv_timeout(timeout);
         transport.close();
-        let _ = child.kill();
-        let _ = child.wait();
+        rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
         let g = state.lock().unwrap();
         g.config.clone().map(|session| Self {
             session,

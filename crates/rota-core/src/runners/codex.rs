@@ -146,8 +146,7 @@ impl CodexDaemonRun {
             }
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
-            let _ = child.wait();
+            rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
             self.finish(RunOutcome::LaunchFailed("Missing proxy pipes".into()), false);
             return;
         };
@@ -333,8 +332,7 @@ impl CodexDaemonRun {
             p.close();
         }
         if let Some(mut c) = proxy {
-            let _ = c.kill();
-            let _ = c.wait();
+            std::thread::spawn(move || rota_platform::terminate_child(&mut c, super::CHILD_TERM_GRACE));
         }
     }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -29,6 +29,7 @@ pub(super) struct GrokState {
 }
 
 pub struct GrokAcpRun {
+    this: Weak<Self>,
     pub(super) spec: LaunchSpec,
     pub(super) journal: Arc<RunJournal>,
     pub(super) state: Mutex<GrokState>,
@@ -40,7 +41,8 @@ impl GrokAcpRun {
         journal: Arc<RunJournal>,
         transport: Option<Arc<dyn MessageTransport>>,
     ) -> Arc<Self> {
-        let run = Arc::new(Self {
+        let run = Arc::new_cyclic(|this| Self {
+            this: this.clone(),
             spec,
             journal,
             state: Mutex::new(GrokState {
@@ -134,12 +136,21 @@ or confirm something"
             }
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
+            rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
             self.journal
                 .finish(RunOutcome::LaunchFailed("Missing Grok pipes".into()));
             return;
         };
-        self.state.lock().unwrap().child = Some(child);
+        {
+            // A Stop during startup has already finished the run; end the process it raced.
+            let mut g = self.state.lock().unwrap();
+            if self.journal.is_finished() {
+                drop(g);
+                rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
+                return;
+            }
+            g.child = Some(child);
+        }
         self.connect_transport(LineTransport::spawn(stdin, stdout));
     }
 
@@ -233,16 +244,18 @@ or confirm something"
         }
     }
 
-    pub(super) fn prompt(self: &Arc<Self>, message: &str, session_id: &str) {
-        let peer = {
-            let mut g = self.state.lock().unwrap();
-            g.open_prompts += 1;
-            g.peer.clone()
-        };
-        let Some(peer) = peer else {
+    pub(super) fn prompt(&self, message: &str, session_id: &str) {
+        let Some(me) = self.this.upgrade() else {
             return;
         };
-        let me = Arc::clone(self);
+        let peer = {
+            let mut g = self.state.lock().unwrap();
+            let Some(peer) = g.peer.clone() else {
+                return;
+            };
+            g.open_prompts += 1;
+            peer
+        };
         peer.request(
             "session/prompt",
             json!({
@@ -344,14 +357,15 @@ or confirm something"
     }
 
     fn connection_lost(&self) {
-        if self.journal.is_finished() {
-            return;
+        if !self.journal.is_finished() {
+            let has_session = self.state.lock().unwrap().session_id.is_some() || self.spec.resume.is_some();
+            if has_session {
+                self.journal.require_reconciliation();
+            }
+            self.journal.finish(RunOutcome::Interrupted);
         }
-        let has_session = self.state.lock().unwrap().session_id.is_some() || self.spec.resume.is_some();
-        if has_session {
-            self.journal.require_reconciliation();
-        }
-        self.journal.finish(RunOutcome::Interrupted);
+        // The pipe closed, so the process is ending or gone; reap it either way.
+        self.disconnect();
     }
 
     pub fn disconnect(&self) {
@@ -363,8 +377,7 @@ or confirm something"
             p.close();
         }
         if let Some(mut c) = child {
-            let _ = c.kill();
-            let _ = c.wait();
+            std::thread::spawn(move || rota_platform::terminate_child(&mut c, super::CHILD_TERM_GRACE));
         }
     }
 }
@@ -393,31 +406,19 @@ impl RunControl for GrokAcpRun {
             return;
         }
         self.journal.record(TranscriptItemKind::User, message);
-        let (sid, peer) = {
+        let sid = {
             let mut g = self.state.lock().unwrap();
-            if let (Some(sid), false, Some(peer)) = (g.session_id.clone(), g.loading, g.peer.clone()) {
-                g.open_prompts += 1;
-                (Some(sid), Some(peer))
-            } else {
-                g.early.push(message.to_string());
-                (None, None)
+            match (g.session_id.clone(), g.loading) {
+                (Some(sid), false) => Some(sid),
+                _ => {
+                    g.early.push(message.to_string());
+                    None
+                }
             }
         };
-        if let (Some(sid), Some(peer)) = (sid, peer) {
-            let j = Arc::clone(&self.journal);
-            peer.request(
-                "session/prompt",
-                json!({
-                    "sessionId": sid,
-                    "prompt": HarnessInput::blocks(message, LaunchMode::GrokAcp),
-                }),
-                move |res| {
-                    j.end_text();
-                    if let Err(err) = res {
-                        j.line(&format!("[error] {}", err.message));
-                    }
-                },
-            );
+        // Through prompt so its reply closes the prompt like the routine's own.
+        if let Some(sid) = sid {
+            self.prompt(message, &sid);
         }
     }
 }
