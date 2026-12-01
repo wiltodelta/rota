@@ -92,7 +92,8 @@ flowchart LR
   conversion; unsupported shapes are refused rather than substituted.
 - Other processes reach the scheduler through `ControlServer`, a Unix socket
   at `Application Support/Rota/rota.sock` (0600, one JSON request and reply
-  per line), whose methods are `Scheduler.control` in `ControlCommands.swift`:
+  per line; each connection's descriptor is released when it closes, so a
+  long-running Rota never exhausts its file limit), whose methods are `Scheduler.control` in `ControlCommands.swift`:
   routines list/calendar/get/create/update/setEnabled/run/stop/delete and sessions
   list/get/read/message/delete/dismiss/markRead/markUnread/questions/answer, all through
   the scheduler, the routines file's only writer. `ControlMethod` declares the
@@ -450,11 +451,16 @@ flowchart LR
     `tee`d to the log and writes `${pipestatus[1]}` to an exit file, starts it
     with `screen -U -dmS rota-<id>` (`-U` forces UTF-8 decoding when LaunchServices
     starts Rota without `LANG`; macOS ships screen 4.00, which has no
-    `-Logfile`), and polls the exit file. When the file is missing and
+    `-Logfile`), waits until `screen -ls` lists the new session (`-dmS` returns
+    before its socket exists, and a poll in that gap read a starting session as
+    ended), and polls the exit file. When the file is missing and
     `screen -ls` no longer lists the session, it reads the file once more
     before calling the run interrupted: the script writes it just before
     screen ends, and a command that ended between the two checks read as
-    interrupted. `RunJournal` appends with
+    interrupted. A `screen -ls` that cannot run (spawn failure or timeout,
+    such as when Rota is out of file descriptors) proves nothing:
+    `ScreenRun::alive` counts it as alive, so polls, adoption and deletion
+    never end a live session on a failed listing. `RunJournal` appends with
     `seekToEndOfFile`, because tee writes the same file.
 - A run is a session. `Scheduler.message(_:to:)` sends into a live session
   through its runner's `send`, or, for a finished one, `continueSession`

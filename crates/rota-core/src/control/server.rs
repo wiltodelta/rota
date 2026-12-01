@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
@@ -20,6 +21,23 @@ use crate::storage::StorageLocation;
 pub type ControlHandler = Arc<dyn Fn(&str, Value) -> Result<Value, ControlError> + Send + Sync + 'static>;
 
 const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Clones of the open connections, kept so `stop` can shut them down. Each connection removes its
+/// own entry when it ends; a clone left behind would hold its descriptor for the app's lifetime.
+type ActiveStreams = Arc<Mutex<HashMap<u64, UnixStream>>>;
+
+/// Removes its connection's clone when the serving thread ends, even by panic.
+struct Registration {
+    streams: ActiveStreams,
+    key: u64,
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let stream = self.streams.lock().unwrap().remove(&self.key);
+        drop(stream);
+    }
+}
 
 /// Unix domain socket server (`0600`, `SO_NOSIGPIPE`, 32 MiB message cap) for `rota` and MCP.
 pub struct ControlServer;
@@ -57,7 +75,7 @@ impl ControlServer {
         Self::LOG.info(&format!("Listening on {}", socket.display()));
 
         let stopped = Arc::new(AtomicBool::new(false));
-        let active_streams: Arc<Mutex<Vec<UnixStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let active_streams: ActiveStreams = Arc::new(Mutex::new(HashMap::new()));
         let stopped_flag = Arc::clone(&stopped);
         let streams_ref = Arc::clone(&active_streams);
         let listener_for_accept = listener
@@ -67,6 +85,7 @@ impl ControlServer {
         std::thread::Builder::new()
             .name("rota-control-accept".to_string())
             .spawn(move || {
+                let mut next_connection: u64 = 0;
                 for incoming in listener_for_accept.incoming() {
                     if stopped_flag.load(Ordering::Acquire) {
                         break;
@@ -78,12 +97,21 @@ impl ControlServer {
                         continue;
                     };
                     disable_sigpipe(&stream);
+                    let key = next_connection;
+                    next_connection += 1;
                     if let Ok(cloned) = stream.try_clone() {
-                        streams_ref.lock().unwrap().push(cloned);
+                        streams_ref.lock().unwrap().insert(key, cloned);
                     }
                     let h = Arc::clone(&handler);
                     let s_flag = Arc::clone(&stopped_flag);
-                    std::thread::spawn(move || Self::serve_connection(stream, h, s_flag));
+                    let registration = Registration {
+                        streams: Arc::clone(&streams_ref),
+                        key,
+                    };
+                    std::thread::spawn(move || {
+                        let _registration = registration;
+                        Self::serve_connection(stream, h, s_flag);
+                    });
                 }
             })
             .map_err(|e| ControlError::new(format!("Could not spawn control server: {e}")))?;
@@ -189,7 +217,7 @@ struct HandleInner {
     socket: PathBuf,
     listener: UnixListener,
     stopped: Arc<AtomicBool>,
-    active_streams: Arc<Mutex<Vec<UnixStream>>>,
+    active_streams: ActiveStreams,
 }
 
 #[derive(Clone)]
@@ -203,33 +231,30 @@ impl ControlServerHandle {
     }
 
     pub fn stop(&self) {
-        if self.inner.stopped.swap(true, Ordering::AcqRel) {
+        self.inner.shutdown();
+    }
+}
+
+impl HandleInner {
+    fn shutdown(&self) {
+        if self.stopped.swap(true, Ordering::AcqRel) {
             return;
         }
         unsafe {
-            let _ = libc::shutdown(self.inner.listener.as_raw_fd(), libc::SHUT_RDWR);
+            let _ = libc::shutdown(self.listener.as_raw_fd(), libc::SHUT_RDWR);
         }
         // Wake the blocking accept() call if macOS ignores shutdown on an unconnected Unix listener.
-        let _ = UnixStream::connect(&self.inner.socket);
-        for stream in self.inner.active_streams.lock().unwrap().drain(..) {
+        let _ = UnixStream::connect(&self.socket);
+        for (_, stream) in self.active_streams.lock().unwrap().drain() {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
-        let _ = std::fs::remove_file(&self.inner.socket);
+        let _ = std::fs::remove_file(&self.socket);
     }
 }
 
 impl Drop for HandleInner {
     fn drop(&mut self) {
-        if !self.stopped.swap(true, Ordering::AcqRel) {
-            unsafe {
-                let _ = libc::shutdown(self.listener.as_raw_fd(), libc::SHUT_RDWR);
-            }
-            let _ = UnixStream::connect(&self.socket);
-            for stream in self.active_streams.lock().unwrap().drain(..) {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }
-            let _ = std::fs::remove_file(&self.socket);
-        }
+        self.shutdown();
     }
 }
 

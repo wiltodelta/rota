@@ -39,7 +39,10 @@ impl TerminalRun {
                 self.finish(reason);
                 return;
             }
-            let list = ScreenRun::list(&self.name);
+            let Some(list) = ScreenRun::checked_list(&self.name) else {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            };
             if ScreenRun::pid_in_list(&self.name, &list).is_none() {
                 let child_alive = self
                     .state

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rota_platform::{OwnedProcess, home_dir};
 use uuid::Uuid;
@@ -50,8 +50,14 @@ impl ScreenRun {
     }
 
     pub fn list(name: &str) -> String {
+        Self::checked_list(name).unwrap_or_default()
+    }
+
+    /// The `screen -ls` listing, or `None` when screen could not run or timed out, for example
+    /// while Rota is out of file descriptors. Such a failure says nothing about the session.
+    pub fn checked_list(name: &str) -> Option<String> {
         let args = vec!["-ls".to_string(), name.to_string()];
-        ProcessLauncher::capture(
+        let (code, text) = ProcessLauncher::capture(
             Self::SCREEN,
             &args,
             &std::env::temp_dir(),
@@ -59,8 +65,8 @@ impl ScreenRun {
             true,
             false,
             &HashMap::new(),
-        )
-        .1
+        );
+        (code != -1).then_some(text)
     }
 
     pub fn pid_in_list(name: &str, list: &str) -> Option<i32> {
@@ -127,8 +133,10 @@ impl ScreenRun {
             .any(|line| Self::pid_in_list(name, line).is_some() && line.contains("(Attached)"))
     }
 
+    /// False only when a `screen -ls` that ran lists no session named `name`. A listing that
+    /// could not run proves nothing, so the session counts as alive and callers check again later.
     pub fn alive(name: &str) -> bool {
-        Self::pid(name).is_some()
+        Self::checked_list(name).is_none_or(|list| Self::pid_in_list(name, &list).is_some())
     }
 
     pub fn launch_detached(
@@ -143,12 +151,23 @@ impl ScreenRun {
             args.push("-l".into());
         }
         args.push(script.to_string_lossy().into_owned());
+        let listed = |list: &str| Self::pids_in_list(name, list).len();
+        let before = Self::checked_list(name).map_or(0, |list| listed(&list));
         let mut cmd =
             ProcessLauncher::login_shell_command(Self::SCREEN, &args, Path::new(directory), environment);
         let status = cmd.status().map_err(|e| LaunchError::Message(e.to_string()))?;
         let code = status.code().unwrap_or(-1);
         if code != 0 {
             return Err(LaunchError::ScreenFailed(code));
+        }
+        // `screen -dmS` returns once it has forked, before the new session's socket exists, so a
+        // poll right after launch could read a starting session as ended. Wait until it is listed;
+        // a command that ends at once is never listed and only costs the wait.
+        let deadline = Instant::now() + Self::COMMAND_TIMEOUT;
+        while Instant::now() < deadline
+            && Self::checked_list(name).is_some_and(|list| listed(&list) <= before)
+        {
+            std::thread::sleep(Duration::from_millis(50));
         }
         Ok(())
     }

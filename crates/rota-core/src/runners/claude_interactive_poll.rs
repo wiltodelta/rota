@@ -28,13 +28,9 @@ impl ClaudeInteractiveRun {
                 .iter()
                 .any(OwnedProcess::exists);
             if !stopping_alive {
-                let status = self.exit_status().or_else(|| {
-                    if ScreenRun::alive(&self.name) {
-                        None
-                    } else {
-                        Some(self.exit_status().unwrap_or(-1))
-                    }
-                });
+                let status = self
+                    .exit_status()
+                    .or_else(|| (!ScreenRun::alive(&self.name)).then(|| self.exit_status().unwrap_or(-1)));
                 if let Some(st) = status {
                     self.finish(st);
                     return;
