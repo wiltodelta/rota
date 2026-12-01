@@ -1,3 +1,13 @@
+## 2026-12-01T21:18:00Z - подмена версии CLI на unreported под конкурентной нагрузкой
+
+applied: github-releases-auth-resolved helped - codex-release получен штатным авторизованным запросом со статусом 200 без ручного обхода через gh api.
+id: installed-version-timeout-unreported
+cue: `scripts/check-harnesses.sh` завершается с кодом 0, но в `collection.json` у одной из записей `installed-*` поле `version` равно `"unreported"`.
+lesson: Проверить поле `version` у всех четырёх записей `installed-*` в `collection.json` до вызова `accept`; если там оказалось `"unreported"`, убедиться, что сам CLI отдаёт `--version` штатно, дождаться завершения конкурирующих сборок `cargo`/`maintain` в соседних рабочих деревьях и повторить `scripts/check-harnesses.sh` и `collect --contracts-ok`, иначе `progress.json` перезапишет реальную версию строкой `"unreported"` и зафиксирует искажённый SHA-256 каталога.
+evidence: При параллельном выполнении `cargo test` в соседнем рабочем дереве (`load average: 50.04`) тест `installed_model_metadata_without_generation` прошёл за `64.95s` с кодом `0`, однако 5-секундный вызов `ExecutableDiscovery::version` для `agy` истёк и записал `"version": "unreported"` в `catalog.json`; прямой вызов `agy --version` вернул актуальную версию за `1.54s`, а повторный прогон после завершения конкурирующего `cargo test` зафиксировал реальную версию и стабильный SHA-256 `installed-antigravity`.
+confidence: high, подмена версии и SHA-256 изолирована выходом за 5-секундный таймаут `ExecutableDiscovery::version` и устранена повторным прогоном без изменений кода.
+needs: code crates/rota-core/tests/installed_harness_contracts.rs - увеличить таймаут чтения версии CLI при экспорте ROTA_HARNESS_REVIEW_OUTPUT или не маскировать таймаут значением "unreported".
+
 ## 2026-11-29T23:35:00Z - таймаут AntigravityCatalog под высокой параллельной нагрузкой
 
 applied: github-releases-auth-resolved helped - codex-release получен штатным авторизованным запросом со статусом 200 без ручного обхода через gh api.

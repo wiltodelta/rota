@@ -59,6 +59,18 @@
       "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z; operator approved the separate task in the same session at 2026-11-29T23:39:20Z",
       "resolution": null,
       "resolved_at": null
+    },
+    "GROK-PROTOCOL-MANIFEST": {
+      "status": "pending",
+      "summary": "grok-protocol in sources.json points to xai-org/grok-build frozen since 2026-09-29 while public Grok Build docs moved to docs.grok.com/build/",
+      "action": "Authorize a separate task to update sources.json to docs.grok.com/build/ Markdown endpoints and probe Grok Build 2.x in isolation before switching off stable 1.0.x",
+      "source": ".claude/harness-compatibility-weekly.md#grok-protocol-manifest-перенести-публичный-источник-grok-build-на-docsgrokcom",
+      "first_seen_at": "2026-12-01T21:19:09Z",
+      "updated_at": "2026-12-01T21:19:09Z",
+      "question_asked_at": null,
+      "question_source": null,
+      "resolution": null,
+      "resolved_at": null
     }
   }
 }
