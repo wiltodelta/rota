@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::model::ChatAttachment;
-use crate::model::serde_ext::{opt_iso_timestamp, uppercase_uuid};
+use crate::model::serde_ext::uppercase_uuid;
 use crate::storage::{
     atomic_write_bytes, atomic_write_json, normalize_lexical_path, resolve_symlinks_best_effort,
 };
@@ -305,8 +305,41 @@ pub struct RunLease {
     pub screen_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_offset: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "lease_timestamp")]
     pub native_since: Option<Timestamp>,
+}
+
+/// Writes ISO 8601 and also reads the Swift version's leases, whose `JSONEncoder` stored a `Date`
+/// as seconds since 2001-01-01 UTC.
+mod lease_timestamp {
+    use jiff::Timestamp;
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+
+    use crate::model::serde_ext::parse_iso_timestamp;
+
+    pub use crate::model::serde_ext::opt_iso_timestamp::serialize;
+
+    /// Seconds from the Unix epoch to the Apple reference date, 2001-01-01T00:00:00Z.
+    const APPLE_REFERENCE_UNIX_SECONDS: f64 = 978_307_200.0;
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Timestamp>, D::Error> {
+        match Option::<Value>::deserialize(deserializer)? {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(raw)) => parse_iso_timestamp(&raw)
+                .map(Some)
+                .ok_or_else(|| serde::de::Error::custom(format!("Invalid ISO 8601 timestamp: {raw}"))),
+            Some(Value::Number(number)) => number
+                .as_f64()
+                .map(|seconds| ((seconds + APPLE_REFERENCE_UNIX_SECONDS) * 1e9).round() as i128)
+                .and_then(|nanos| Timestamp::from_nanosecond(nanos).ok())
+                .map(Some)
+                .ok_or_else(|| {
+                    serde::de::Error::custom(format!("Invalid reference-date timestamp: {number}"))
+                }),
+            Some(other) => Err(serde::de::Error::custom(format!("Invalid timestamp: {other}"))),
+        }
+    }
 }
 
 impl RunLease {
@@ -335,5 +368,27 @@ impl RunLease {
         };
         lease.write(log)?;
         Ok(lease)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lease_reads_swift_reference_date_and_writes_iso() {
+        // 2026-11-01T12:00:00.5Z, as Swift's JSONEncoder wrote `nativeSince`.
+        let swift = r#"{"id":"run","nativeOffset":42,"nativeSince":815227200.5}"#;
+        let lease: RunLease = serde_json::from_str(swift).unwrap();
+        let expected: Timestamp = "2026-11-01T12:00:00.5Z".parse().unwrap();
+        assert_eq!(lease.native_since, Some(expected));
+
+        let written = serde_json::to_value(&lease).unwrap();
+        assert_eq!(written["nativeSince"], "2026-11-01T12:00:00.500Z");
+        let reread: RunLease = serde_json::from_value(written).unwrap();
+        assert_eq!(reread.native_since, Some(expected));
+
+        let without: RunLease = serde_json::from_str(r#"{"id":"run","nativeSince":null}"#).unwrap();
+        assert_eq!(without.native_since, None);
     }
 }

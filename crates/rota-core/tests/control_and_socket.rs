@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use rota_core::{
     ChatMessage, CliArguments, ControlCli, ControlClient, ControlError, ControlInterface, ControlMethod,
-    ControlServer, LaunchError, LaunchSpec, RoutineLaunching, RunControl, RunEvents, RunOutcome, Scheduler,
-    StorageLocation,
+    ControlServer, HourCycle, LaunchError, LaunchSpec, RoutineLaunching, RunControl, RunEvents, RunOutcome,
+    ScheduleText, Scheduler, StorageLocation,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -175,6 +175,7 @@ fn control_server_socket_permissions_attachments_and_error_handling() {
     }
 
     // Create, run, attach file, and check shell message refusal.
+    ScheduleText::set_hour_cycle_override(Some(HourCycle::Twelve));
     let created = ControlClient::call(
         "routines.create",
         json!({
@@ -188,7 +189,7 @@ fn control_server_socket_permissions_attachments_and_error_handling() {
         Duration::from_secs(5),
     )
     .unwrap();
-    assert_eq!(created["scheduleText"], "Weekdays at 9:00 AM");
+    assert_eq!(created["scheduleText"], "Weekdays at 9:00\u{202F}AM");
 
     let run = ControlClient::call(
         "routines.run",

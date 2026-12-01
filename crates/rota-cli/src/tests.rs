@@ -20,11 +20,11 @@ fn formatting_matches_cli_and_agent_check_contracts() {
         "scheduleState": "scheduled",
         "harness": "shell",
         "schedule": "0 9 * * 1-5",
-        "scheduleText": "Weekdays at 9:00 AM",
+        "scheduleText": "Weekdays at 9:00\u{202F}AM",
     });
     assert_eq!(
         format_human(&routine, "add", &tz),
-        "cli-shell  on  shell  Weekdays at 9:00 AM"
+        "cli-shell  on  shell  Weekdays at 9:00\u{202F}AM"
     );
 
     let session = json!({
@@ -91,4 +91,25 @@ fn mcp_server_ignores_notifications_and_returns_tool_results_and_errors() {
     assert!(lines[1].contains("\"create_routine\""));
     assert!(lines[2].contains("cli-shell"));
     assert!(lines[3].contains("\"isError\":true"));
+}
+
+#[test]
+fn mcp_survives_invalid_utf8_and_unparsable_lines() {
+    let mut input = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_vec();
+    input.extend_from_slice(b"\n\xff\xfe not json\n");
+    input.extend_from_slice(
+        b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":{\"note\":\"\xc3\"}}\n",
+    );
+    input.extend_from_slice(b"{not json}\n");
+    input.extend_from_slice(br#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#);
+
+    let mut out_buf = Vec::new();
+    let mcp = McpServer::new(|_, _| Ok(json!({})), HashMap::new());
+    mcp.serve(Cursor::new(input), &mut out_buf);
+    let ids: Vec<Value> = std::str::from_utf8(&out_buf)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone())
+        .collect();
+    assert_eq!(ids, vec![json!(1), json!(2), json!(3)]);
 }

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -6,6 +7,27 @@ use jiff::tz::TimeZone;
 use crate::schedule::CronSchedule;
 
 pub struct ScheduleText;
+
+/// How times read: `9:00 AM` (US English 12-hour) or `09:00` (24-hour).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HourCycle {
+    Twelve,
+    TwentyFour,
+}
+
+impl HourCycle {
+    /// The user's preference from the system region and Date & Time settings.
+    pub fn system() -> Self {
+        if rota_platform::uses_24_hour_clock() {
+            Self::TwentyFour
+        } else {
+            Self::Twelve
+        }
+    }
+}
+
+/// 0 follows the system; 1 and 2 pin `HourCycle::Twelve` and `HourCycle::TwentyFour`.
+static HOUR_CYCLE_OVERRIDE: AtomicU8 = AtomicU8::new(0);
 
 impl ScheduleText {
     pub const PRESETS: [&'static str; 5] =
@@ -25,8 +47,32 @@ impl ScheduleText {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
 
-    /// Plain-language schedule description in US English (`"Every day at 9:00 AM"`).
+    /// Pins the hour cycle for the whole process (`None` follows the system again), so tests read
+    /// the same text on any Mac.
+    pub fn set_hour_cycle_override(cycle: Option<HourCycle>) {
+        let raw = match cycle {
+            None => 0,
+            Some(HourCycle::Twelve) => 1,
+            Some(HourCycle::TwentyFour) => 2,
+        };
+        HOUR_CYCLE_OVERRIDE.store(raw, Ordering::Relaxed);
+    }
+
+    pub fn hour_cycle() -> HourCycle {
+        match HOUR_CYCLE_OVERRIDE.load(Ordering::Relaxed) {
+            1 => HourCycle::Twelve,
+            2 => HourCycle::TwentyFour,
+            _ => HourCycle::system(),
+        }
+    }
+
+    /// Plain-language schedule description in English, with times in the user's hour cycle
+    /// (`"Every day at 9:00 AM"` or `"Every day at 09:00"`).
     pub fn describe(expression: &str) -> Option<String> {
+        Self::describe_in(expression, Self::hour_cycle())
+    }
+
+    pub fn describe_in(expression: &str, cycle: HourCycle) -> Option<String> {
         let cron = CronSchedule::parse(expression).ok()?;
         let fields: Vec<&str> = cron.expression.split(' ').collect();
         if fields.get(3).copied() != Some("*") {
@@ -45,7 +91,7 @@ impl ScheduleText {
         let time = cron
             .hours
             .iter()
-            .map(|&h| Self::format_hm_12h(h, minute))
+            .map(|&h| Self::format_time(h, minute, cycle))
             .collect::<Vec<_>>()
             .join(", ");
         match (cron.day_of_month_restricted, cron.day_of_week_restricted) {
@@ -108,24 +154,32 @@ impl ScheduleText {
         }
     }
 
-    pub fn format_hm_12h(hour: u8, minute: u8) -> String {
+    /// `9:00\u{202F}AM` with the narrow no-break space US English uses, or `09:00`.
+    pub fn format_time(hour: u8, minute: u8, cycle: HourCycle) -> String {
+        if cycle == HourCycle::TwentyFour {
+            return format!("{hour:02}:{minute:02}");
+        }
         let suffix = if hour < 12 { "AM" } else { "PM" };
         let h12 = match hour % 12 {
             0 => 12,
             h => h,
         };
-        format!("{h12}:{minute:02} {suffix}")
+        format!("{h12}:{minute:02}\u{202F}{suffix}")
     }
 
     pub fn format_short_time(ts: Timestamp, tz: &TimeZone) -> String {
         let z = ts.to_zoned(tz.clone());
-        Self::format_hm_12h(z.hour() as u8, z.minute() as u8)
+        Self::format_time(z.hour() as u8, z.minute() as u8, Self::hour_cycle())
     }
 
     pub fn format_abbreviated_date_time(ts: Timestamp, tz: &TimeZone) -> String {
+        Self::format_abbreviated_date_time_in(ts, tz, Self::hour_cycle())
+    }
+
+    pub fn format_abbreviated_date_time_in(ts: Timestamp, tz: &TimeZone, cycle: HourCycle) -> String {
         let z = ts.to_zoned(tz.clone());
         let mon = Self::MONTH_NAMES[(z.month() as usize).saturating_sub(1)];
-        let time = Self::format_hm_12h(z.hour() as u8, z.minute() as u8);
+        let time = Self::format_time(z.hour() as u8, z.minute() as u8, cycle);
         format!("{mon} {}, {} at {time}", z.day(), z.year())
     }
 
@@ -149,7 +203,10 @@ impl ScheduleText {
             if pair.is_empty() {
                 continue;
             }
-            let (k, v) = pair.split_once('=')?;
+            // A key or value left empty (`BYHOUR=`) makes the rule unreadable, not a blank cron field.
+            let (k, v) = pair
+                .split_once('=')
+                .filter(|(k, v)| !k.is_empty() && !v.is_empty())?;
             parts.insert(k.to_ascii_uppercase(), v.to_ascii_uppercase());
         }
         let supported: HashSet<&str> = ["FREQ", "INTERVAL", "BYMINUTE", "BYHOUR", "BYDAY", "WKST"]

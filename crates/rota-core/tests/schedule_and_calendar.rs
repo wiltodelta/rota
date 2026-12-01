@@ -5,8 +5,8 @@ use jiff::Timestamp;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use rota_core::{
-    CalendarQuery, CronSchedule, Harness, Routine, RunOutcome, RunRecord, RunTrigger, ScheduleCalendar,
-    ScheduleText,
+    CalendarQuery, CronSchedule, Harness, HourCycle, Routine, RunOutcome, RunRecord, RunTrigger,
+    ScheduleCalendar, ScheduleText,
 };
 use uuid::Uuid;
 
@@ -45,16 +45,37 @@ fn cron_parses_presets_steps_weekdays_and_rejects_invalid() {
     assert!(CronSchedule::parse("*/0 * * * *").is_err());
 
     assert_eq!(
-        ScheduleText::describe("0 9 * * 1-5").as_deref(),
-        Some("Weekdays at 9:00 AM")
+        ScheduleText::describe_in("0 9 * * 1-5", HourCycle::Twelve).as_deref(),
+        Some("Weekdays at 9:00\u{202F}AM")
     );
     assert_eq!(
-        ScheduleText::describe("30 7 * * *").as_deref(),
-        Some("Every day at 7:30 AM")
+        ScheduleText::describe_in("30 7 * * *", HourCycle::Twelve).as_deref(),
+        Some("Every day at 7:30\u{202F}AM")
     );
     assert_eq!(
-        ScheduleText::describe("*/15 * * * *").as_deref(),
+        ScheduleText::describe_in("*/15 * * * *", HourCycle::Twelve).as_deref(),
         Some("Every 15 minutes")
+    );
+}
+
+#[test]
+fn schedule_times_follow_the_hour_cycle() {
+    assert_eq!(
+        ScheduleText::describe_in("0 9,21 * * *", HourCycle::TwentyFour).as_deref(),
+        Some("Every day at 09:00, 21:00")
+    );
+    assert_eq!(
+        ScheduleText::describe_in("0 9,21 * * *", HourCycle::Twelve).as_deref(),
+        Some("Every day at 9:00\u{202F}AM, 9:00\u{202F}PM")
+    );
+    let at = ts("2026-10-12T00:05:00Z");
+    assert_eq!(
+        ScheduleText::format_abbreviated_date_time_in(at, &TimeZone::UTC, HourCycle::TwentyFour),
+        "Oct 12, 2026 at 00:05"
+    );
+    assert_eq!(
+        ScheduleText::format_abbreviated_date_time_in(at, &TimeZone::UTC, HourCycle::Twelve),
+        "Oct 12, 2026 at 12:05\u{202F}AM"
     );
 }
 
@@ -103,6 +124,17 @@ fn rrule_converts_to_expected_cron() {
         Some("30 14 * * 1,3,5")
     );
     assert!(ScheduleText::cron_from_rrule("FREQ=YEARLY", anchor, &utc).is_none());
+    for empty in [
+        "FREQ=DAILY;BYHOUR=",
+        "FREQ=DAILY;BYHOUR=9;BYMINUTE=",
+        "FREQ=DAILY;=9",
+    ] {
+        assert_eq!(
+            ScheduleText::cron_from_rrule(empty, anchor, &utc),
+            None,
+            "{empty}"
+        );
+    }
 }
 
 #[test]

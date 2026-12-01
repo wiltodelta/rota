@@ -102,6 +102,23 @@ pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
     }
 }
 
+/// Whether the user's region and Date & Time settings show a 24-hour clock (`09:00`, not `9:00 AM`).
+pub fn uses_24_hour_clock() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSDateFormatter, NSLocale, NSString};
+        // `j` asks for the locale's preferred hour field; the result carries the "24-Hour Time"
+        // override, and a 12-hour pattern includes the `a` day-period field.
+        let locale = NSLocale::autoupdatingCurrentLocale();
+        NSDateFormatter::dateFormatFromTemplate_options_locale(&NSString::from_str("j"), 0, Some(&locale))
+            .is_some_and(|format| !format.to_string().contains('a'))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// Inspects image format and frame count from bytes (PNG, JPEG, GIF, WebP) without external C codecs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageInspection {
@@ -126,11 +143,10 @@ pub fn inspect_image_bytes(bytes: &[u8]) -> Option<ImageInspection> {
         });
     }
     if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
-        let descriptors = bytes.iter().filter(|&&b| b == 0x2C).count();
         return Some(ImageInspection {
             mime: "image/gif",
             extension: "gif",
-            animated: descriptors > 1,
+            animated: gif_frame_count(bytes) > 1,
         });
     }
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
@@ -141,6 +157,55 @@ pub fn inspect_image_bytes(bytes: &[u8]) -> Option<ImageInspection> {
         });
     }
     None
+}
+
+/// Counts GIF image descriptors by walking the block structure, so palette and pixel bytes equal to
+/// the descriptor separator never count as frames. A truncated file counts the frames read so far.
+fn gif_frame_count(bytes: &[u8]) -> usize {
+    fn color_table_len(packed: u8) -> usize {
+        if packed & 0x80 == 0 {
+            0
+        } else {
+            3 << ((packed & 0x07) + 1)
+        }
+    }
+    fn skip_sub_blocks(bytes: &[u8], mut pos: usize) -> Option<usize> {
+        loop {
+            let len = *bytes.get(pos)? as usize;
+            pos += 1;
+            if len == 0 {
+                return Some(pos);
+            }
+            pos += len;
+        }
+    }
+    let Some(&screen_packed) = bytes.get(10) else {
+        return 0;
+    };
+    let mut pos = 13 + color_table_len(screen_packed);
+    let mut frames = 0;
+    while let Some(&block) = bytes.get(pos) {
+        match block {
+            0x2C => {
+                let Some(&packed) = bytes.get(pos + 9) else {
+                    break;
+                };
+                frames += 1;
+                // Descriptor, local color table, then the LZW minimum code size before the data.
+                pos += 10 + color_table_len(packed) + 1;
+                match skip_sub_blocks(bytes, pos) {
+                    Some(next) => pos = next,
+                    None => break,
+                }
+            }
+            0x21 => match skip_sub_blocks(bytes, pos + 2) {
+                Some(next) => pos = next,
+                None => break,
+            },
+            _ => break,
+        }
+    }
+    frames
 }
 
 /// Checks whether `url` answers any HTTP status within `timeout_secs` using `curl`.
@@ -242,5 +307,43 @@ impl ProcessResourceReading {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 2x2 GIF with a 4-entry global palette full of 0x2C bytes, one Graphic Control Extension per
+    /// frame, and `frames` image descriptors whose pixel data also contains 0x2C.
+    fn gif(frames: usize) -> Vec<u8> {
+        let mut out = b"GIF89a".to_vec();
+        out.extend_from_slice(&[2, 0, 2, 0, 0x81, 0, 0]);
+        out.extend_from_slice(&[0x2C; 12]);
+        for _ in 0..frames {
+            out.extend_from_slice(&[0x21, 0xF9, 4, 0, 10, 0, 0, 0]);
+            out.extend_from_slice(&[0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0]);
+            out.extend_from_slice(&[2, 3, 0x2C, 0x2C, 0x2C, 0]);
+        }
+        out.push(0x3B);
+        out
+    }
+
+    #[test]
+    fn single_frame_gif_is_static() {
+        let info = inspect_image_bytes(&gif(1)).unwrap();
+        assert_eq!(info.mime, "image/gif");
+        assert!(!info.animated);
+    }
+
+    #[test]
+    fn two_frame_gif_is_animated() {
+        assert!(inspect_image_bytes(&gif(2)).unwrap().animated);
+    }
+
+    #[test]
+    fn truncated_gif_counts_frames_it_reached() {
+        let bytes = gif(2);
+        assert!(!inspect_image_bytes(&bytes[..bytes.len() / 2]).unwrap().animated);
     }
 }

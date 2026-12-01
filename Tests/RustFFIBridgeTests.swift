@@ -48,6 +48,39 @@ final class RustFFIBridgeTests: XCTestCase {
         }
     }
 
+    func testOlderSnapshotNeverReplacesANewerOne() throws {
+        let folder = URL(fileURLWithPath: "/tmp/rota-ffi-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let location = StorageLocation(root: folder, logs: folder.appendingPathComponent("Logs"))
+        let scheduler = Scheduler(location: location, launcher: UnusedLauncher())
+        let routine = Routine(
+            id: "snapshot-order",
+            name: "Snapshot order",
+            workingDirectory: folder.path,
+            schedule: "0 9 * * *",
+            harness: .shell,
+            enabled: false,
+            prompt: "true"
+        )
+        XCTAssertTrue(scheduler.save(routine))
+        let current = scheduler.lastAppliedRevision
+        XCTAssertGreaterThan(current, 0)
+
+        func emptySnapshot(revision: UInt64) -> [String: Any] {
+            [
+                "revision": revision, "routines": [Any](), "active": [String: Any](),
+                "survivingSessions": [String: Any](), "openingTerminals": [Any](), "runStarts": [String: Any]()
+            ]
+        }
+        scheduler.applySnapshotObject(emptySnapshot(revision: current - 1))
+        XCTAssertEqual(scheduler.routines.map(\.id), ["snapshot-order"])
+        XCTAssertEqual(scheduler.lastAppliedRevision, current)
+
+        scheduler.applySnapshotObject(emptySnapshot(revision: current))
+        XCTAssertTrue(scheduler.routines.isEmpty)
+    }
+
     func testSwiftSchedulerAndControlSocketRoundTripThroughRustCore() async throws {
         let folder = URL(fileURLWithPath: "/tmp/rota-ffi-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

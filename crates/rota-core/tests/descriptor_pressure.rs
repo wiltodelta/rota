@@ -6,7 +6,10 @@ use std::fs::File;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rota_core::{ControlClient, ControlServer, ScreenRun};
+use rota_core::{
+    ControlClient, ControlServer, RunEvents, RunJournal, RunOutcome, ScreenRun, TranscriptItemKind,
+    TranscriptJournal,
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -81,4 +84,39 @@ fn screen_session_stays_alive_when_screen_cannot_run() {
     );
     assert!(alive_while_running);
     assert!(!ScreenRun::alive(&name));
+}
+
+#[test]
+fn finished_journal_releases_log_and_chat_descriptors() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("rota-fd-journal-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let baseline = open_descriptors();
+
+    let mut journals = Vec::new();
+    for idx in 0..20 {
+        let log = dir.join(format!("run-{idx}.log"));
+        let output = File::create(&log).unwrap();
+        let transcript = TranscriptJournal::open(&log, false, 0).unwrap();
+        let journal = RunJournal::new(output, RunEvents::new(|_| {}, |_| {}), Some(transcript), None);
+        journal.record(TranscriptItemKind::Agent, "Hello");
+        journal.finish(RunOutcome::Succeeded);
+        journal.record(TranscriptItemKind::Agent, "After finish");
+        journal.text("late chunk", TranscriptItemKind::Agent, None);
+        journal.end_text();
+        journal.line("late line");
+        journals.push(journal);
+    }
+    let after = open_descriptors();
+    let log = std::fs::read_to_string(dir.join("run-0.log")).unwrap();
+    drop(journals);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        after <= baseline + 2,
+        "20 finished journals kept {} descriptors open",
+        after.saturating_sub(baseline)
+    );
+    assert!(log.contains("Hello"));
+    assert!(!log.contains("After finish"));
 }

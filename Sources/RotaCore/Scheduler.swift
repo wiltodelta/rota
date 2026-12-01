@@ -190,6 +190,8 @@ public final class Scheduler {
     }
 
     private func applySnapshot(_ snap: SchedulerSnapshotPayload) {
+        // A call's reply can arrive after a revision event already applied a newer snapshot.
+        guard snap.revision >= lastAppliedRevision else { return }
         let revisionBumped = snap.revision != lastAppliedRevision
         lastAppliedRevision = snap.revision
         if routines != snap.routines { routines = snap.routines }

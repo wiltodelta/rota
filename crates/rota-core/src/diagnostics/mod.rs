@@ -3,7 +3,7 @@ pub mod log;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rota_platform::{Logger, ProcessResourceReading, system_uptime_seconds};
 
@@ -76,6 +76,7 @@ impl Default for PerformanceDiagnostics {
 
 impl PerformanceDiagnostics {
     const LOG: Logger = Logger::new("performance");
+    const TICK: Duration = Duration::from_secs(1);
 
     pub fn shared() -> &'static Self {
         static SHARED: OnceLock<PerformanceDiagnostics> = OnceLock::new();
@@ -143,16 +144,29 @@ impl PerformanceDiagnostics {
 
     fn worker_loop(rx: mpsc::Receiver<DiagCommand>, self_tx: mpsc::Sender<DiagCommand>) {
         let mut state = WorkerState::default();
+        // A fixed one-second timer: a steady stream of commands must not postpone the tick that
+        // detects stalls and samples resources.
+        let mut next_tick: Option<Instant> = None;
         loop {
-            let timeout = if state.journal.is_some() && !state.probes.sleeping {
-                Duration::from_secs(1)
-            } else {
-                Duration::from_secs(3600)
-            };
+            let active = state.journal.is_some() && !state.probes.sleeping;
+            if !active {
+                next_tick = None;
+            } else if next_tick.is_none() {
+                next_tick = Some(Instant::now() + Self::TICK);
+            }
+            let timeout = next_tick.map_or(Duration::from_secs(3600), |deadline| {
+                deadline.saturating_duration_since(Instant::now())
+            });
             match rx.recv_timeout(timeout) {
                 Ok(cmd) => Self::handle_command(&mut state, cmd, &self_tx),
-                Err(mpsc::RecvTimeoutError::Timeout) => Self::tick(&mut state, &self_tx),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if let Some(deadline) = next_tick
+                && Instant::now() >= deadline
+            {
+                Self::tick(&mut state, &self_tx);
+                next_tick = Some(Instant::now() + Self::TICK);
             }
         }
     }
@@ -312,5 +326,43 @@ impl PerformanceDiagnostics {
             ));
             state.journal = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn steady_commands_do_not_starve_the_one_second_tick() {
+        let dir = std::env::temp_dir().join(format!("rota-diag-{}", uuid::Uuid::new_v4()));
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&ticks);
+        let diagnostics = PerformanceDiagnostics::new();
+        diagnostics.start(
+            dir.clone(),
+            HashMap::new(),
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                PerformanceContext::default()
+            }),
+        );
+        let until = Instant::now() + Duration::from_millis(2_600);
+        while Instant::now() < until {
+            diagnostics.record_transcript(0.0, 1, false, false);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        diagnostics.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // One tick on start, then at least one timer tick despite a command every 50 ms.
+        assert!(
+            ticks.load(Ordering::SeqCst) >= 2,
+            "ticks: {}",
+            ticks.load(Ordering::SeqCst)
+        );
     }
 }

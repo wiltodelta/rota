@@ -38,8 +38,8 @@ pub use runners::{
     RunEvents, ScreenRun,
 };
 pub use schedule::{
-    CalendarDay, CalendarEntry, CalendarEntryKind, CalendarQuery, CronError, CronSchedule, ScheduleCalendar,
-    ScheduleText,
+    CalendarDay, CalendarEntry, CalendarEntryKind, CalendarQuery, CronError, CronSchedule, HourCycle,
+    ScheduleCalendar, ScheduleText,
 };
 pub use scheduler::{NetworkFailure, Scheduler, SchedulerNotifier, ServiceProbe, SessionRestart};
 pub use storage::{

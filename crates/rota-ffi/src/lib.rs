@@ -180,12 +180,13 @@ mod tests {
 
     #[test]
     fn core_call_describes_cron_and_computes_calendar() {
+        rota_core::ScheduleText::set_hour_cycle_override(Some(rota_core::HourCycle::Twelve));
         let method = CString::new("scheduleText.describe").unwrap();
         let params = CString::new(r#"{"expression":"0 9 * * 1-5"}"#).unwrap();
         let out_ptr = unsafe { rota_core_call(method.as_ptr(), params.as_ptr()) };
         let out_str = unsafe { CStr::from_ptr(out_ptr).to_str().unwrap().to_owned() };
         unsafe { rota_string_free(out_ptr) };
         let val: Value = serde_json::from_str(&out_str).unwrap();
-        assert_eq!(val["ok"], "Weekdays at 9:00 AM");
+        assert_eq!(val["ok"], "Weekdays at 9:00\u{202F}AM");
     }
 }

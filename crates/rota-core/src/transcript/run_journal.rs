@@ -18,7 +18,8 @@ thread_local! {
 }
 
 pub(crate) struct JournalInner {
-    pub(crate) output: File,
+    /// The readable `.log`; `None` once the run finished and released it.
+    pub(crate) output: Option<File>,
     pub(crate) closed: bool,
     pub(crate) finished: bool,
     pub(crate) pending_text: String,
@@ -79,7 +80,7 @@ impl RunJournal {
 
         Arc::new(Self {
             inner: Mutex::new(JournalInner {
-                output,
+                output: Some(output),
                 closed: false,
                 finished: false,
                 pending_text,

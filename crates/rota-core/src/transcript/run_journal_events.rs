@@ -169,6 +169,9 @@ impl RunJournal {
             let readable_note = Transcript::readable_durations(&note);
             Self::append_item(&mut g, TranscriptItemKind::Status, &readable_note, None, None, sz);
             g.closed = true;
+            // Release both descriptors now: the journal itself may outlive the run.
+            g.output = None;
+            g.transcript = None;
         }
         (self.events.finished)(outcome);
     }
@@ -275,13 +278,16 @@ impl RunJournal {
         if g.closed {
             return;
         }
-        let _ = g.output.seek(SeekFrom::End(0));
-        let _ = g.output.write_all(text.as_bytes());
-        let _ = g.output.write_all(b"\n");
+        let Some(output) = g.output.as_mut() else {
+            return;
+        };
+        let _ = output.seek(SeekFrom::End(0));
+        let _ = output.write_all(text.as_bytes());
+        let _ = output.write_all(b"\n");
     }
 
-    pub(crate) fn file_offset(file: &mut File) -> u64 {
-        file.stream_position().unwrap_or(0)
+    pub(crate) fn file_offset(file: &mut Option<File>) -> u64 {
+        file.as_mut().and_then(|f| f.stream_position().ok()).unwrap_or(0)
     }
 }
 

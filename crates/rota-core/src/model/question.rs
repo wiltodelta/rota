@@ -114,7 +114,7 @@ impl QuestionField {
                     }
                 }
                 QuestionFieldKind::Integer => {
-                    let int_val = value.parse::<i128>().map_err(|_| invalid())?;
+                    let int_val = integral(value).ok_or_else(invalid)?;
                     if let Some(min) = constraints.get("minimum") {
                         let min_ok = if let Some(m) = min.as_i64() {
                             int_val >= i128::from(m)
@@ -152,20 +152,6 @@ impl QuestionField {
                     {
                         return Err(invalid());
                     }
-                    if let Some(fmt) = constraints.get("format").and_then(Value::as_str) {
-                        match fmt {
-                            "email"
-                                if !value.contains('@') || value.starts_with('@') || value.ends_with('@') =>
-                            {
-                                return Err(invalid());
-                            }
-                            "uri" if !value.contains("://") => return Err(invalid()),
-                            "date" if jiff::civil::Date::strptime("%Y-%m-%d", value).is_err() => {
-                                return Err(invalid());
-                            }
-                            _ => {}
-                        }
-                    }
                 }
             }
         }
@@ -187,9 +173,10 @@ impl QuestionField {
         match self.kind {
             QuestionFieldKind::Boolean => Some(Value::Bool(first == "true")),
             QuestionFieldKind::Integer => {
-                if let Ok(v) = first.parse::<i64>() {
+                let integer = integral(first);
+                if let Some(v) = integer.and_then(|v| i64::try_from(v).ok()) {
                     Some(Value::Number(v.into()))
-                } else if let Ok(v) = first.parse::<u64>() {
+                } else if let Some(v) = integer.and_then(|v| u64::try_from(v).ok()) {
                     Some(Value::Number(v.into()))
                 } else {
                     serde_json::from_str::<Value>(first).ok()
@@ -206,6 +193,16 @@ impl QuestionField {
             _ => Some(Value::String(first.clone())),
         }
     }
+}
+
+/// Reads an integer answer the way the form accepts numbers: `5`, and also integral decimals such
+/// as `5.0` or `1e3`. Fractions, non-finite values and magnitudes beyond `i128` are rejected.
+fn integral(value: &str) -> Option<i128> {
+    if let Ok(exact) = value.parse::<i128>() {
+        return Some(exact);
+    }
+    let number = value.parse::<f64>().ok()?;
+    (number.is_finite() && number.fract() == 0.0 && number.abs() < 1e38).then_some(number as i128)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,5 +301,41 @@ impl QuestionAnswer {
 
     pub fn cancel() -> Self {
         Self::new("cancel", HashMap::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn field(kind: QuestionFieldKind, schema: &str) -> QuestionField {
+        let mut field = QuestionField::new("value", "Value");
+        field.kind = kind;
+        field.schema = Some(schema.to_string());
+        field
+    }
+
+    #[test]
+    fn integer_accepts_integral_decimals_and_rejects_fractions() {
+        let int = field(QuestionFieldKind::Integer, r#"{"minimum": 1, "maximum": 2000}"#);
+        for ok in ["5", "5.0", "1e3"] {
+            assert_eq!(int.validate(&[ok.to_string()]), Ok(()), "{ok}");
+        }
+        for bad in ["5.5", "1e4", "0", "abc", "inf"] {
+            assert!(int.validate(&[bad.to_string()]).is_err(), "{bad}");
+        }
+        assert_eq!(int.content(&["1e3".to_string()]), Some(json!(1000)));
+        assert_eq!(int.content(&["5.0".to_string()]), Some(json!(5)));
+    }
+
+    #[test]
+    fn text_format_hints_never_reject_an_answer() {
+        let email = field(QuestionFieldKind::Text, r#"{"format": "email", "maxLength": 40}"#);
+        assert_eq!(email.validate(&["mailto:a@b.c".to_string()]), Ok(()));
+        let uri = field(QuestionFieldKind::Text, r#"{"format": "uri"}"#);
+        assert_eq!(uri.validate(&["mailto:a@b.c".to_string()]), Ok(()));
+        let date = field(QuestionFieldKind::Text, r#"{"format": "date"}"#);
+        assert_eq!(date.validate(&["tomorrow".to_string()]), Ok(()));
+        assert!(email.validate(&["x".repeat(41)]).is_err());
     }
 }

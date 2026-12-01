@@ -24,6 +24,6 @@ pub use process::{OwnedProcess, owned_process_group, signal_pid_or_group};
 pub use sqlite::{ReadOnlySqlite, SqlValue};
 pub use system_info::{
     ComputerUseAccess, ImageInspection, ProcessResourceReading, inspect_image_bytes, launch_at_login_enabled,
-    probe_http_reachable, set_launch_at_login,
+    probe_http_reachable, set_launch_at_login, uses_24_hour_clock,
 };
 pub use updater::SystemUpdater;
