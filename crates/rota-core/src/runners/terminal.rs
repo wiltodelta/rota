@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use rota_platform::{OwnedProcess, home_dir};
 use uuid::Uuid;
 
 use crate::model::{Harness, LaunchMode, RunOutcome};
-use crate::runners::{LaunchError, LaunchSpec, RunControl, ScreenRun};
+use crate::runners::{LaunchError, LaunchSpec, RunControl, ScreenRun, SerialWorker};
 use crate::storage::{RunLease, atomic_write_bytes};
 use crate::transcript::{RunJournal, TranscriptItemKind, shell_quote};
 
@@ -31,6 +31,8 @@ pub struct TerminalRun {
     pub(super) child_file: PathBuf,
     pub(super) log: PathBuf,
     pub(super) state: Mutex<TermState>,
+    pub(super) worker: SerialWorker,
+    pub(super) me: Weak<Self>,
 }
 
 impl TerminalRun {
@@ -104,7 +106,7 @@ print -r -- $? > {exit_q}",
             let exit_file = folder.join(format!("{name}.exit"));
             let mut pid_s = script.as_os_str().to_os_string();
             pid_s.push(".pid");
-            Arc::new(Self {
+            Arc::new_cyclic(|me| Self {
                 journal,
                 name,
                 script,
@@ -122,6 +124,8 @@ print -r -- $? > {exit_q}",
                     waiting: false,
                     closed_polls: 0,
                 }),
+                worker: SerialWorker::default(),
+                me: me.clone(),
             })
         } else {
             let source = spec
@@ -155,7 +159,7 @@ print -r -- $? > {exit_q}",
                 native_since: nt.since,
             };
             lease.write(&spec.log).map_err(LaunchError::Message)?;
-            Arc::new(Self {
+            Arc::new_cyclic(|me| Self {
                 journal,
                 name,
                 script,
@@ -173,6 +177,8 @@ print -r -- $? > {exit_q}",
                     waiting: true,
                     closed_polls: 0,
                 }),
+                worker: SerialWorker::default(),
+                me: me.clone(),
             })
         };
 
@@ -180,29 +186,42 @@ print -r -- $? > {exit_q}",
         std::thread::spawn(move || worker.poll_loop());
         Ok(run)
     }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(
+        name: &str,
+        folder: &Path,
+        transcript: PathBuf,
+        journal: Arc<RunJournal>,
+    ) -> Arc<Self> {
+        let nt = NativeTranscript::open(transcript, Harness::Claude, None, None, home_dir()).unwrap();
+        Arc::new_cyclic(|me| Self {
+            journal,
+            name: name.to_string(),
+            script: folder.join(format!("{name}.zsh")),
+            exit_file: folder.join(format!("{name}.exit")),
+            child_file: folder.join(format!("{name}.zsh.pid")),
+            log: folder.join(format!("{name}.log")),
+            state: Mutex::new(TermState {
+                child: None,
+                transcript: nt,
+                stop_reason: None,
+                stopping: Vec::new(),
+                reading_transcript: true,
+                lease: None,
+                was_attached: false,
+                waiting: true,
+                closed_polls: 0,
+            }),
+            worker: SerialWorker::default(),
+            me: me.clone(),
+        })
+    }
 }
 
 impl RunControl for TerminalRun {
     fn stop(&self) {
-        self.capture_child();
-        let already = {
-            let mut g = self.state.lock().unwrap();
-            if g.stop_reason.is_some() {
-                true
-            } else {
-                g.stop_reason = Some(RunOutcome::Cancelled);
-                if let Some(child) = g.child {
-                    let mut list = child.descendants();
-                    list.push(child);
-                    g.stopping = list;
-                }
-                false
-            }
-        };
-        if !already {
-            ScreenRun::command(&self.name, &["-X", "stuff", "\x03"]);
-            self.quit_screen();
-        }
+        self.end(RunOutcome::Cancelled);
     }
 
     fn attach_command(&self) -> Option<Vec<String>> {

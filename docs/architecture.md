@@ -1611,7 +1611,15 @@ Rota's `screen -X` commands (`ScreenRun.command`, used by the Shell, Terminal
 and interactive Claude runs) have a five-second limit: one hung while Claude
 inside retried an unreachable API, which on the run's queue also held Stop and
 the time limit. A `quit` that fails ends the screen process by the pid
-`screen -ls` lists for exactly that session name.
+`screen -ls` lists for exactly that session name. Each run types, stops and
+answers dialogs on its own serial worker thread (`SerialWorker`), in the order
+they were asked, so Stop, Send and an answer never block the caller (often the
+app's main thread through FFI) and no `screen` command runs under a run's state
+lock. Terminal Stop types Ctrl-C and quits the screen three seconds later, so
+the agent can cancel and flush its transcript. Interactive Claude quits its
+screen as `pid.name` (`ScreenRun.quit_session`) with the pid captured at launch
+or adoption, and the quit 15 s after `/exit` is skipped once the run finished:
+a Continue in that window starts a new screen under the same name.
 
 Codex queues user messages received before the turn/start reply and flushes them
 in order once both thread and turn ids are available. A turn that ends before

@@ -17,6 +17,8 @@ pub mod codex_support;
 #[cfg(test)]
 mod codex_tests;
 pub mod discovery;
+#[cfg(test)]
+mod fake_screen_tests;
 pub mod grok;
 pub mod grok_activity;
 pub mod grok_recovery;
@@ -24,10 +26,13 @@ pub mod launcher;
 pub mod native_transcript;
 mod native_transcript_events;
 pub mod screen;
+mod serial_worker;
 pub mod stream_json;
 pub mod streams;
 pub mod terminal;
 mod terminal_attach;
+#[cfg(test)]
+mod worker_tests;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -57,6 +62,7 @@ pub use grok::{GrokAcpRun, GrokActivity, GrokRecovery, GrokToolOutput};
 pub(crate) use launcher::is_executable_file;
 pub use launcher::{AgentLauncher, ProcessLauncher};
 pub use screen::ScreenRun;
+pub(crate) use serial_worker::SerialWorker;
 pub use streams::{CommandCapture, DurableStream, SessionBridge, SubagentStatus};
 pub use terminal::{NativeTranscript, NativeTranscriptEvent, TerminalRun};
 

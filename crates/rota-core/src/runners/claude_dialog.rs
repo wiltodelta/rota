@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 
 use regex_lite::Regex;
 use serde_json::{Value, json};
@@ -362,7 +363,13 @@ or cancel it here.";
             return;
         };
         line.push(b'\n');
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        // The events file is the user's: only they may read what their sessions ask.
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path)
+        {
             let _ = file.write_all(&line);
         }
     }

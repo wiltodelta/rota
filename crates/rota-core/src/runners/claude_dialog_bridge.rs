@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::control::{ControlClient, ControlServer};
 use crate::model::{QuestionAnswer, QuestionRequest};
 use crate::runners::claude_interactive::{ClaudeToolCall, ClaudeTranscript};
-use crate::runners::{ClaudeDialog, ClaudeDialogEvent, ScreenRun};
+use crate::runners::{ClaudeDialog, ClaudeDialogEvent, ScreenRun, SerialWorker};
 use crate::transcript::{RunJournal, TranscriptItemKind};
 
 struct ShownDialog {
@@ -40,21 +40,42 @@ pub struct ClaudeDialogBridge {
     journal: Arc<RunJournal>,
     read_screen: Option<ReadScreenFn>,
     type_key: Option<TypeKeyFn>,
+    /// The run's worker: answers are typed in order with its messages and Stop, off the caller's thread.
+    worker: Arc<SerialWorker>,
     state: Mutex<BridgeState>,
 }
 
 impl ClaudeDialogBridge {
     const LOG: Logger = Logger::new("claude");
 
-    pub fn new(screen: &str, session: &str, folder: &Path, journal: Arc<RunJournal>) -> Arc<Self> {
+    pub(crate) fn new(
+        screen: &str,
+        session: &str,
+        folder: &Path,
+        journal: Arc<RunJournal>,
+        worker: Arc<SerialWorker>,
+    ) -> Arc<Self> {
+        Self::with_screen(screen, session, folder, journal, worker, None, None)
+    }
+
+    pub(crate) fn with_screen(
+        screen: &str,
+        session: &str,
+        folder: &Path,
+        journal: Arc<RunJournal>,
+        worker: Arc<SerialWorker>,
+        read_screen: Option<ReadScreenFn>,
+        type_key: Option<TypeKeyFn>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             file: folder.join(format!("{screen}.dialog")),
             screen_file: folder.join(format!("{screen}.screen")),
             screen: screen.to_string(),
             session: session.to_string(),
             journal,
-            read_screen: None,
-            type_key: None,
+            read_screen,
+            type_key,
+            worker,
             state: Mutex::new(BridgeState {
                 offset: 0,
                 hook_questions: HashSet::new(),
@@ -208,7 +229,8 @@ impl ClaudeDialogBridge {
         });
         let me = Arc::clone(self);
         self.journal.ask(question, true, move |answer| {
-            me.answer(&answer, &qid);
+            let worker = Arc::clone(&me.worker);
+            worker.run(move || me.answer(&answer, &qid));
         });
     }
 
@@ -283,34 +305,35 @@ impl ClaudeDialogBridge {
             return;
         }
         let Some(key) = live.key(&answer.action) else {
+            self.journal.record(
+                TranscriptItemKind::Status,
+                "Claude's dialog had already closed; Rota typed nothing",
+            );
             return;
         };
         self.send_keys(&key);
         if !ClaudeDialog::cancels(&answer.action) {
-            let me = Arc::clone(self);
-            let opts = live.options;
-            let numbered = live.numbered;
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(700));
-                if me.read_dialog().as_ref().map(|d| &d.options) == Some(&opts) {
-                    if numbered {
-                        me.send_keys("\r");
-                        std::thread::sleep(Duration::from_millis(700));
-                        if me.read_dialog().as_ref().map(|d| &d.options) == Some(&opts) {
-                            me.journal.record(
-                                TranscriptItemKind::Status,
-                                "Claude did not take the answer; answer it in Terminal",
-                            );
-                        }
-                    } else {
-                        me.journal.record(
-                            TranscriptItemKind::Status,
-                            "Claude did not take the answer; answer it in Terminal",
-                        );
-                    }
-                }
-            });
+            self.verify_answer(live.options, live.numbered, false);
         }
+    }
+
+    /// Checks the dialog took the answer; a numbered one gets Return once more before Rota gives up.
+    fn verify_answer(self: &Arc<Self>, options: Vec<String>, numbered: bool, retried: bool) {
+        let me = Arc::clone(self);
+        self.worker.run_after(Duration::from_millis(700), move || {
+            if me.read_dialog().as_ref().map(|d| &d.options) != Some(&options) {
+                return;
+            }
+            if numbered && !retried {
+                me.send_keys("\r");
+                me.verify_answer(options, numbered, true);
+            } else {
+                me.journal.record(
+                    TranscriptItemKind::Status,
+                    "Claude did not take the answer; answer it in Terminal",
+                );
+            }
+        });
     }
 
     fn send_keys(&self, keys: &str) {

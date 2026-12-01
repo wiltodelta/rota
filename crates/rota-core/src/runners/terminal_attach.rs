@@ -8,6 +8,8 @@ use crate::runners::{NativeTranscriptEvent, ScreenRun, TerminalRun};
 use crate::transcript::TranscriptItemKind;
 
 impl TerminalRun {
+    pub(super) const INTERRUPT_GRACE: Duration = Duration::from_secs(3);
+
     pub(super) fn poll_loop(self: Arc<Self>) {
         loop {
             if self.journal.is_finished() {
@@ -200,7 +202,9 @@ impl TerminalRun {
         }
     }
 
-    fn end(self: &Arc<Self>, outcome: RunOutcome) {
+    /// Types Ctrl-C and quits the screen `INTERRUPT_GRACE` later, so the agent can cancel and
+    /// flush its transcript first. Both run on the worker, never on the caller's thread.
+    pub(super) fn end(&self, outcome: RunOutcome) {
         self.capture_child();
         {
             let mut g = self.state.lock().unwrap();
@@ -214,14 +218,15 @@ impl TerminalRun {
                 g.stopping = list;
             }
         }
-        ScreenRun::command(&self.name, &["-X", "stuff", "\x03"]);
-        let weak = Arc::downgrade(self);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(3));
-            if let Some(me) = weak.upgrade() {
-                me.quit_screen();
-            }
+        let Some(run) = self.me.upgrade() else {
+            return;
+        };
+        let quitting = Arc::clone(&run);
+        self.worker.run(move || {
+            ScreenRun::command(&run.name, &["-X", "stuff", "\x03"]);
         });
+        self.worker
+            .run_after(Self::INTERRUPT_GRACE, move || quitting.quit_screen());
     }
 
     pub(super) fn quit_screen(&self) {

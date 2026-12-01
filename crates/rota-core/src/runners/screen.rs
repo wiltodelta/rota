@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use rota_platform::{OwnedProcess, home_dir};
 use uuid::Uuid;
 
 use crate::model::RunOutcome;
-use crate::runners::{LaunchError, LaunchSpec, ProcessLauncher, RunControl};
+use crate::runners::{LaunchError, LaunchSpec, ProcessLauncher, RunControl, SerialWorker};
 use crate::storage::atomic_write_bytes;
 use crate::transcript::{RunJournal, TranscriptItemKind, shell_quote};
 
@@ -18,7 +18,13 @@ pub struct ScreenRun {
     script: PathBuf,
     child_file: PathBuf,
     state: Mutex<ScreenState>,
+    worker: SerialWorker,
+    me: Weak<Self>,
 }
+
+/// Tests point Rota's own `screen` commands at a fake; attach commands keep `SCREEN`.
+#[cfg(test)]
+pub(crate) static TEST_EXECUTABLE: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Default)]
 struct ScreenState {
@@ -30,6 +36,14 @@ impl ScreenRun {
     pub const SCREEN: &'static str = "/usr/bin/screen";
     pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
+    fn executable() -> String {
+        #[cfg(test)]
+        if let Some(path) = TEST_EXECUTABLE.lock().unwrap().clone() {
+            return path;
+        }
+        Self::SCREEN.to_string()
+    }
+
     pub fn caches_folder() -> PathBuf {
         home_dir().join("Library/Caches/Rota/screen")
     }
@@ -38,7 +52,7 @@ impl ScreenRun {
         let mut args = vec!["-S".to_string(), name.to_string()];
         args.extend(arguments.iter().map(|s| (*s).to_string()));
         ProcessLauncher::capture(
-            Self::SCREEN,
+            &Self::executable(),
             &args,
             &std::env::temp_dir(),
             Some(Self::COMMAND_TIMEOUT),
@@ -58,7 +72,7 @@ impl ScreenRun {
     pub fn checked_list(name: &str) -> Option<String> {
         let args = vec!["-ls".to_string(), name.to_string()];
         let (code, text) = ProcessLauncher::capture(
-            Self::SCREEN,
+            &Self::executable(),
             &args,
             &std::env::temp_dir(),
             Some(Self::COMMAND_TIMEOUT),
@@ -93,8 +107,14 @@ impl ScreenRun {
         if roots.is_empty() {
             return 0;
         }
+        Self::end_sessions(name, &roots);
+        roots.len()
+    }
+
+    /// Ends the sessions rooted at `roots` with all their processes, then wipes their dead sockets.
+    fn end_sessions(name: &str, roots: &[OwnedProcess]) {
         let mut owned: Vec<OwnedProcess> = Vec::new();
-        for r in &roots {
+        for r in roots {
             owned.extend(r.descendants());
             owned.push(*r);
         }
@@ -113,7 +133,7 @@ impl ScreenRun {
         // A killed screen leaves its socket listed as dead, which would still read as alive.
         let wipe_args = vec!["-wipe".to_string(), name.to_string()];
         let _ = ProcessLauncher::capture(
-            Self::SCREEN,
+            &Self::executable(),
             &wipe_args,
             &std::env::temp_dir(),
             Some(Self::COMMAND_TIMEOUT),
@@ -121,7 +141,6 @@ impl ScreenRun {
             false,
             &HashMap::new(),
         );
-        roots.len()
     }
 
     pub fn pid(name: &str) -> Option<i32> {
@@ -153,8 +172,12 @@ impl ScreenRun {
         args.push(script.to_string_lossy().into_owned());
         let listed = |list: &str| Self::pids_in_list(name, list).len();
         let before = Self::checked_list(name).map_or(0, |list| listed(&list));
-        let mut cmd =
-            ProcessLauncher::login_shell_command(Self::SCREEN, &args, Path::new(directory), environment);
+        let mut cmd = ProcessLauncher::login_shell_command(
+            &Self::executable(),
+            &args,
+            Path::new(directory),
+            environment,
+        );
         let status = cmd.status().map_err(|e| LaunchError::Message(e.to_string()))?;
         let code = status.code().unwrap_or(-1);
         if code != 0 {
@@ -199,6 +222,17 @@ impl ScreenRun {
         }
     }
 
+    /// Quits the one session rooted at `root`. `pid.name` names it alone, so a later session that
+    /// reuses the name survives; one that ignores the command is ended with its processes.
+    pub fn quit_session(name: &str, root: &OwnedProcess) {
+        if !root.exists() {
+            return;
+        }
+        if Self::command(&format!("{}.{name}", root.pid), &["-X", "quit"]) != 0 {
+            Self::end_sessions(name, std::slice::from_ref(root));
+        }
+    }
+
     pub fn script_text(command: &str, directory: &str, log: &Path, exit_file: &Path) -> String {
         let mut pid_path = exit_file.as_os_str().to_os_string();
         pid_path.push(".pid");
@@ -238,13 +272,15 @@ print -r -- ${{pipestatus[1]}} > {}",
         pid_os.push(".pid");
         let child_file = PathBuf::from(pid_os);
 
-        let run = Arc::new(Self {
+        let run = Arc::new_cyclic(|me| Self {
             journal: Arc::clone(&journal),
             name: name.clone(),
             exit_file: exit_file.clone(),
             script: script.clone(),
             child_file,
             state: Mutex::new(ScreenState::default()),
+            worker: SerialWorker::default(),
+            me: me.clone(),
         });
 
         if !spec.adopt {
@@ -345,16 +381,25 @@ print -r -- ${{pipestatus[1]}} > {}",
         if self.journal.is_finished() {
             return;
         }
-        self.capture_children();
-        let owned = {
+        {
             let mut g = self.state.lock().unwrap();
             if g.stop_reason.is_some() {
                 return;
             }
             g.stop_reason = Some(reason);
-            if let Some(pid) = Self::pid(&self.name)
-                && let Some(screen_proc) = OwnedProcess::capture(pid)
-            {
+        }
+        if let Some(run) = self.me.upgrade() {
+            self.worker.run(move || run.end_on_worker());
+        }
+    }
+
+    /// Runs on the worker: `screen -ls` and `quit` can block, and never under the state lock.
+    fn end_on_worker(&self) {
+        self.capture_children();
+        let screen = Self::pid(&self.name).and_then(OwnedProcess::capture);
+        let owned = {
+            let mut g = self.state.lock().unwrap();
+            if let Some(screen_proc) = screen {
                 let mut desc = screen_proc.descendants();
                 desc.extend(g.children.iter().copied());
                 g.children = desc;
@@ -371,6 +416,20 @@ print -r -- ${{pipestatus[1]}} > {}",
             }
         });
         Self::quit(&self.name);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(name: &str, folder: &Path, journal: Arc<RunJournal>) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            journal,
+            name: name.to_string(),
+            exit_file: folder.join(format!("{name}.exit")),
+            script: folder.join(format!("{name}.zsh")),
+            child_file: folder.join(format!("{name}.exit.pid")),
+            state: Mutex::new(ScreenState::default()),
+            worker: SerialWorker::default(),
+            me: me.clone(),
+        })
     }
 
     fn finish(&self, outcome: RunOutcome) {

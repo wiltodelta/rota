@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use rota_platform::{Logger, OwnedProcess, home_dir, system_uptime_seconds};
@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::model::RunOutcome;
 use crate::runners::{
     ClaudeConfiguration, ClaudeDialogBridge, ClaudeRunSettings, LaunchError, LaunchSpec, RunControl,
-    ScreenRun,
+    ScreenRun, SerialWorker,
 };
 use crate::storage::atomic_write_bytes;
 use crate::transcript::{RunJournal, TranscriptItemKind, shell_quote};
@@ -32,6 +32,29 @@ pub(super) struct InteractiveState {
     pub(super) stop_reason: Option<RunOutcome>,
     pub(super) stopping: Vec<OwnedProcess>,
     pub(super) header_written: bool,
+    /// This run's own screen session, so a later run reusing the name is never quit by this one.
+    pub(super) screen: Option<OwnedProcess>,
+}
+
+impl InteractiveState {
+    fn new() -> Self {
+        Self {
+            transcript: None,
+            offset: 0,
+            partial: Vec::new(),
+            prompt_pending: true,
+            unanswered: 0,
+            turn_ended: false,
+            errored_at: None,
+            background: HashSet::new(),
+            failed: false,
+            exiting: false,
+            stop_reason: None,
+            stopping: Vec::new(),
+            header_written: false,
+            screen: None,
+        }
+    }
 }
 
 pub struct ClaudeInteractiveRun {
@@ -46,6 +69,9 @@ pub struct ClaudeInteractiveRun {
     pub(super) dialogs: Arc<ClaudeDialogBridge>,
     pub(super) uptime: Arc<dyn Fn() -> f64 + Send + Sync>,
     pub(super) state: Mutex<InteractiveState>,
+    /// Typing, Stop and answers run here in order, off the caller's thread.
+    pub(super) worker: Arc<SerialWorker>,
+    pub(super) me: Weak<Self>,
 }
 
 impl ClaudeInteractiveRun {
@@ -120,8 +146,15 @@ print -r -- $? > {exit_q}",
         } else {
             Some(ClaudeRunSettings::hooks(&folder).map_err(LaunchError::Message)?)
         };
-        let dialogs = ClaudeDialogBridge::new(&name, &session, &folder, Arc::clone(&journal));
-        let run = Arc::new(Self {
+        let worker = Arc::new(SerialWorker::default());
+        let dialogs = ClaudeDialogBridge::new(
+            &name,
+            &session,
+            &folder,
+            Arc::clone(&journal),
+            Arc::clone(&worker),
+        );
+        let run = Arc::new_cyclic(|me| Self {
             exit_file: folder.join(format!("{name}-{}.exit", Uuid::new_v4())),
             script: folder.join(format!("{name}.zsh")),
             effort_file: folder.join(format!("{name}-{}.effort", Uuid::new_v4())),
@@ -132,21 +165,9 @@ print -r -- $? > {exit_q}",
             journal,
             session,
             name,
-            state: Mutex::new(InteractiveState {
-                transcript: None,
-                offset: 0,
-                partial: Vec::new(),
-                prompt_pending: true,
-                unanswered: 0,
-                turn_ended: false,
-                errored_at: None,
-                background: HashSet::new(),
-                failed: false,
-                exiting: false,
-                stop_reason: None,
-                stopping: Vec::new(),
-                header_written: false,
-            }),
+            state: Mutex::new(InteractiveState::new()),
+            worker,
+            me: me.clone(),
         });
 
         let worker = Arc::clone(&run);
@@ -221,6 +242,7 @@ print -r -- $? > {exit_q}",
             self.journal.finish(RunOutcome::LaunchFailed(err.to_string()));
             return;
         }
+        self.capture_screen();
         self.journal.session(&self.session);
         if let Some(secs) = self.spec.timeout_secs {
             let weak = Arc::downgrade(&self);
@@ -243,12 +265,32 @@ print -r -- $? > {exit_q}",
             self.journal.finish(RunOutcome::Interrupted);
             return;
         };
+        let start = self.replay_before_log(&bytes);
+        {
+            let mut g = self.state.lock().unwrap();
+            g.transcript = Some(file);
+            g.prompt_pending = false;
+            g.header_written = true;
+            g.offset = start as u64;
+        }
+        self.capture_screen();
+        self.journal.session(&self.session);
+        self.journal.record(
+            TranscriptItemKind::Status,
+            "Following the session Claude kept running while Rota was closed",
+        );
+        self.dialogs.adopt();
+        self.poll_loop();
+    }
+
+    /// Restores state from the transcript entries written up to the log's last change, which the
+    /// chat already holds, and returns the offset of the first entry still to show. The full-precision
+    /// time keeps an entry later in the same second from counting as shown.
+    pub(super) fn replay_before_log(&self, bytes: &[u8]) -> usize {
         let since = std::fs::metadata(&self.spec.log)
             .and_then(|m| m.modified())
             .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .and_then(|d| Timestamp::from_second(d.as_secs() as i64).ok());
-
+            .and_then(|t| Timestamp::try_from(t).ok());
         let mut start = 0usize;
         if let Some(since_ts) = since {
             while let Some(rel_nl) = bytes[start..].iter().position(|&b| b == b'\n') {
@@ -268,20 +310,29 @@ print -r -- $? > {exit_q}",
                 start = nl + 1;
             }
         }
-        {
-            let mut g = self.state.lock().unwrap();
-            g.transcript = Some(file);
-            g.prompt_pending = false;
-            g.header_written = true;
-            g.offset = start as u64;
+        start
+    }
+
+    /// Remembers this run's screen session; a later lookup could find a new run's screen by the name.
+    fn capture_screen(&self) {
+        let root = ScreenRun::pid(&self.name).and_then(OwnedProcess::capture);
+        self.state.lock().unwrap().screen = root;
+    }
+
+    /// Quits this run's own screen session, never a later one that reuses its name.
+    pub(super) fn quit_screen(&self, root: Option<OwnedProcess>) {
+        match root {
+            Some(root) => ScreenRun::quit_session(&self.name, &root),
+            None if !self.journal.is_finished() => ScreenRun::quit(&self.name),
+            None => {}
         }
-        self.journal.session(&self.session);
-        self.journal.record(
-            TranscriptItemKind::Status,
-            "Following the session Claude kept running while Rota was closed",
-        );
-        self.dialogs.adopt();
-        self.poll_loop();
+    }
+
+    /// Queues `job` on the run's worker, keeping the run alive until it has run.
+    pub(super) fn on_worker(&self, job: impl FnOnce(&Arc<Self>) + Send + 'static) {
+        if let Some(run) = self.me.upgrade() {
+            self.worker.run(move || job(&run));
+        }
     }
 
     pub(super) fn exit_status(&self) -> Option<i32> {
@@ -292,26 +343,34 @@ print -r -- $? > {exit_q}",
         if self.journal.is_finished() {
             return;
         }
-        let owned = {
+        {
             let mut g = self.state.lock().unwrap();
             if g.stop_reason.is_some() {
                 return;
             }
             g.stop_reason = Some(reason);
-            if let Some(pid) = ScreenRun::pid(&self.name)
-                && let Some(root) = OwnedProcess::capture(pid)
-            {
-                let mut list = root.descendants();
-                list.push(root);
-                g.stopping = list;
-            }
-            g.stopping.clone()
-        };
+        }
+        self.on_worker(|run| run.end_on_worker());
+    }
+
+    /// Escape, then quit, then signals: `screen` commands can block, so never under the state lock.
+    fn end_on_worker(self: &Arc<Self>) {
+        let mut root = self.state.lock().unwrap().screen;
+        if root.is_none() && !self.journal.is_finished() {
+            root = ScreenRun::pid(&self.name).and_then(OwnedProcess::capture);
+        }
+        let owned = root.map_or_else(Vec::new, |r| {
+            let mut list = r.descendants();
+            list.push(r);
+            list
+        });
+        self.state.lock().unwrap().stopping.clone_from(&owned);
         ScreenRun::type_keys(&self.name, "\x1B");
-        let name = self.name.clone();
+        let run = Arc::clone(self);
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(1));
-            ScreenRun::quit(&name);
+            run.quit_screen(root);
+            drop(run);
             std::thread::sleep(Duration::from_secs(2));
             for p in &owned {
                 p.signal(libc::SIGTERM);
@@ -365,10 +424,12 @@ print -r -- $? > {exit_q}",
         session: &str,
         folder: &Path,
         uptime: Arc<dyn Fn() -> f64 + Send + Sync>,
-    ) -> Self {
+    ) -> Arc<Self> {
         let name = Self::screen_name(session);
-        let dialogs = ClaudeDialogBridge::new(&name, session, folder, Arc::clone(&journal));
-        Self {
+        let worker = Arc::new(SerialWorker::default());
+        let dialogs =
+            ClaudeDialogBridge::new(&name, session, folder, Arc::clone(&journal), Arc::clone(&worker));
+        Arc::new_cyclic(|me| Self {
             exit_file: folder.join(format!("{name}-{}.exit", Uuid::new_v4())),
             script: folder.join(format!("{name}.zsh")),
             effort_file: folder.join(format!("{name}-{}.effort", Uuid::new_v4())),
@@ -379,22 +440,10 @@ print -r -- $? > {exit_q}",
             journal,
             session: session.to_string(),
             name,
-            state: Mutex::new(InteractiveState {
-                transcript: None,
-                offset: 0,
-                partial: Vec::new(),
-                prompt_pending: true,
-                unanswered: 0,
-                turn_ended: false,
-                errored_at: None,
-                background: HashSet::new(),
-                failed: false,
-                exiting: false,
-                stop_reason: None,
-                stopping: Vec::new(),
-                header_written: false,
-            }),
-        }
+            state: Mutex::new(InteractiveState::new()),
+            worker,
+            me: me.clone(),
+        })
     }
 
     /// The last turn ended, or Claude sat on an API error for `STALL_GRACE_SECS`, and nothing is left to wait for.
@@ -426,8 +475,11 @@ impl RunControl for ClaudeInteractiveRun {
             self.journal.undelivered(message);
             return;
         }
-        ScreenRun::type_keys(&self.name, &format!("\x1B[200~{message}\x1B[201~"));
-        ScreenRun::type_keys(&self.name, "\r");
+        let text = format!("\x1B[200~{message}\x1B[201~");
+        self.on_worker(move |run| {
+            ScreenRun::type_keys(&run.name, &text);
+            ScreenRun::type_keys(&run.name, "\r");
+        });
     }
 
     fn attach_command(&self) -> Option<Vec<String>> {

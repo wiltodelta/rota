@@ -11,6 +11,9 @@ use crate::runners::{ClaudeInteractiveRun, ClaudeTranscript, ScreenRun, StreamJs
 use crate::transcript::{TranscriptItemKind, TranscriptService};
 
 impl ClaudeInteractiveRun {
+    /// How long Claude may take to leave after `/exit` before its screen is quit.
+    const EXIT_GRACE: Duration = Duration::from_secs(15);
+
     pub(super) fn poll_loop(self: Arc<Self>) {
         loop {
             if self.journal.is_finished() {
@@ -56,14 +59,24 @@ impl ClaudeInteractiveRun {
             if should_exit {
                 ScreenRun::type_keys(&self.name, "/exit");
                 ScreenRun::type_keys(&self.name, "\r");
-                let name = self.name.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(15));
-                    ScreenRun::quit(&name);
-                });
+                self.quit_after_exit(Self::EXIT_GRACE);
             }
             std::thread::sleep(Duration::from_secs(1));
         }
+    }
+
+    /// Quits the screen if Claude has not left `delay` after `/exit`, unless the run has finished:
+    /// a Continue by then has a new screen under the same name.
+    pub(super) fn quit_after_exit(self: &Arc<Self>, delay: Duration) {
+        let root = self.state.lock().unwrap().screen;
+        let weak = Arc::downgrade(self);
+        self.worker.run_after(delay, move || {
+            if let Some(run) = weak.upgrade()
+                && !run.journal.is_finished()
+            {
+                run.quit_screen(root);
+            }
+        });
     }
 
     pub(super) fn read_effort(&self) {
