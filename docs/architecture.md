@@ -94,7 +94,10 @@ flowchart LR
 - Other processes reach the scheduler through `ControlServer`, a Unix socket
   at `Application Support/Rota/rota.sock` (0600, one JSON request and reply
   per line; each connection's descriptor is released when it closes, so a
-  long-running Rota never exhausts its file limit), whose methods are `Scheduler.control` in `ControlCommands.swift`:
+  long-running Rota never exhausts its file limit). Rust serves it straight from
+  the scheduler on the server's own threads (`rota_control_server_start` takes the
+  scheduler handle), so no request waits on or blocks the app's main thread. Its
+  methods are `Scheduler::control_request`:
   routines list/calendar/get/create/update/setEnabled/run/stop/delete and sessions
   list/get/read/message/delete/dismiss/markRead/markUnread/questions/answer, all through
   the scheduler, the routines file's only writer. `ControlMethod` declares the
@@ -135,9 +138,9 @@ flowchart LR
   and uses `Scheduler.deleteSession`, keeping running sessions and the provider's
   native history intact. Reads never mark a session read implicitly.
   `send --attach FILE` (repeat the option for multiple files) and MCP
-  `message_session.attachments` accept absolute regular-file paths. The socket's
-  async `Scheduler.controlRequest` uses the history-owned attachment store to
-  copy files off the main actor, then rechecks the pinned session before sending
+  `message_session.attachments` accept absolute regular-file paths. The socket
+  thread uses the history-owned attachment store to copy them, never the main
+  thread, then rechecks the pinned session before sending
   the same `ChatMessage` manifest the composer uses. Rejected sends discard their
   staged copies. `ControlInterface.sessionArguments` binds in-run requests to
   their own session for both clients; deletion always needs an explicit target.
@@ -561,8 +564,9 @@ flowchart LR
   `RunTrigger.catchUp`, when under `missedRunGrace` (7 days) old, otherwise a
   skip is recorded; an overlap is skipped without a notification. Skips stay
   in the routine's history and out of `allRecords()`, the sessions list.
-  Five failed scheduled runs in a row (`failuresBeforePause`; skips and manual
-  runs do not count) turn the routine off and notify once.
+  Five failed scheduled runs in a row (`FAILURES_BEFORE_PAUSE`; skips and manual
+  runs do not count, launches that fail to start do) turn the routine off and
+  notify once.
 - `RoutineSchedule.swift` adds one-time dates (`scheduledAt`, `repeats: false`)
   and optional `runLimit` for recurring cron. A recurring `scheduledAt` is a
   not-before bound. Legacy records decode as recurring, with no bound or limit.

@@ -104,9 +104,7 @@ final class RustFFIBridgeTests: XCTestCase {
         XCTAssertNotNil(scheduler.routines.first?.nextFire, "Rust scheduler must compute nextFire on save")
 
         let socketURL = folder.appendingPathComponent("rota.sock")
-        let server = ControlServer(socket: socketURL) { method, params in
-            await scheduler.controlRequest(method, params)
-        }
+        let server = ControlServer(socket: socketURL, scheduler: scheduler)
         try server.start()
         defer { server.stop() }
 

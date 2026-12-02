@@ -2,7 +2,8 @@
 
 use uuid::Uuid;
 
-use crate::scheduler::Scheduler;
+use crate::model::RunRecord;
+use crate::scheduler::{Scheduler, SchedulerState};
 
 /// Why a session did not start: refused before launching, or launched and failed.
 #[derive(Debug)]
@@ -32,5 +33,33 @@ impl Drop for LaunchReservation<'_> {
         if g.launching.get(self.routine_id) == Some(&self.token) {
             g.launching.remove(self.routine_id);
         }
+    }
+}
+
+/// Launch-conflict checks, made under the state lock that also records the launch.
+impl SchedulerState {
+    /// Whether `routine_id` runs or is being launched.
+    pub(crate) fn is_busy(&self, routine_id: &str) -> bool {
+        self.launching.contains_key(routine_id) || self.active.values().any(|r| r.routine_id == routine_id)
+    }
+
+    /// Whether another active or surviving record drives `record`'s native conversation.
+    pub(crate) fn native_conflict(&self, record: &RunRecord) -> bool {
+        let Some(session) = &record.session_id else {
+            return false;
+        };
+        let matches = |other: &RunRecord| {
+            other.id != record.id
+                && other.harness == record.harness
+                && other.session_id.as_ref() == Some(session)
+        };
+        self.active.values().any(matches) || self.surviving_sessions.values().any(matches)
+    }
+
+    /// Whether a native session of `routine_id` outlived Rota or awaits reconciliation.
+    pub(crate) fn has_surviving(&self, routine_id: &str) -> bool {
+        self.surviving_sessions
+            .values()
+            .any(|r| r.routine_id == routine_id)
     }
 }

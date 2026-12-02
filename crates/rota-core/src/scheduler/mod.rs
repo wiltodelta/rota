@@ -106,18 +106,6 @@ impl SchedulerState {
         self.cache_generation += 1;
         self.cached_sessions = None;
     }
-
-    /// Whether `routine_id` runs or is being launched.
-    pub(crate) fn is_busy(&self, routine_id: &str) -> bool {
-        self.launching.contains_key(routine_id) || self.active.values().any(|r| r.routine_id == routine_id)
-    }
-
-    /// Whether a native session of `routine_id` outlived Rota or awaits reconciliation.
-    pub(crate) fn has_surviving(&self, routine_id: &str) -> bool {
-        self.surviving_sessions
-            .values()
-            .any(|r| r.routine_id == routine_id)
-    }
 }
 
 impl Scheduler {
@@ -354,11 +342,6 @@ open Claude Code there once and trust it to run interactively, with computer use
         spec: LaunchSpec,
         reservation: Option<Uuid>,
     ) -> Result<(), StartError> {
-        if self.has_native_conflict(&record) {
-            return Err(StartError::Refused(
-                "Native conversation is already active.".to_string(),
-            ));
-        }
         let now = self.now();
         let id = record.id;
         let launch_id = Uuid::new_v4();
@@ -377,6 +360,13 @@ open Claude Code there once and trust it to run interactively, with computer use
                     "{} is already running.",
                     record.routine_id
                 )));
+            }
+            // Checked under the same lock as the insert, so two continuations of one native
+            // conversation from different records can never both launch.
+            if g.native_conflict(&record) {
+                return Err(StartError::Refused(
+                    "Native conversation is already active.".to_string(),
+                ));
             }
             g.active.insert(id, record.clone());
             g.launch_ids.insert(id, launch_id);
@@ -425,11 +415,7 @@ open Claude Code there once and trust it to run interactively, with computer use
                     record.outcome = RunOutcome::LaunchFailed(err_msg.clone());
                     record.ended_at = Some(self.now());
                     self.save_record(&record);
-                    if let (Some(notifier), Some(routine)) =
-                        (&self.notifier, self.routine(&record.routine_id))
-                    {
-                        notifier.run_ended(&record, &routine, self.completion_notifications());
-                    }
+                    self.report_run_ended(&record);
                 }
                 Err(StartError::LaunchFailed(err_msg))
             }

@@ -342,8 +342,4 @@ extension Scheduler {
             return .failure(ControlError(error.localizedDescription))
         }
     }
-
-    public func controlRequest(_ method: String, _ params: [String: Any]) async -> Result<Any, ControlError> {
-        control(method, params)
-    }
 }

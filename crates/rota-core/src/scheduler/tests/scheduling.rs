@@ -171,3 +171,27 @@ fn late_message_continues_the_session_before_an_automatic_resume() {
     assert_eq!(spec.prompt, "Late question");
     assert!(h.sched.is_session_active(record.id));
 }
+
+#[test]
+fn repeated_launch_failures_pause_the_routine() {
+    let h = Harnessed::new();
+    h.routine("hourly", "0 * * * *", Harness::Codex);
+    *h.launcher.fail.lock().unwrap() = true;
+
+    for hour in 10..14 {
+        h.set_clock(&format!("2026-10-09T{hour}:00:10Z"));
+        h.sched.tick();
+    }
+    assert!(
+        h.sched.routine("hourly").unwrap().enabled,
+        "four failures leave it on"
+    );
+
+    h.set_clock("2026-10-09T14:00:10Z");
+    h.sched.tick();
+    assert_eq!(h.launcher.launches(), 5);
+    assert!(
+        !h.sched.routine("hourly").unwrap().enabled,
+        "the fifth failed launch in a row pauses the routine"
+    );
+}

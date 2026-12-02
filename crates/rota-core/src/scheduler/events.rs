@@ -167,10 +167,7 @@ impl Scheduler {
             self.recover(&record, slept)
         };
         Self::LOG.info(&format!("{routine_id} ended: {}", outcome.title()));
-        if let (Some(notifier), Some(routine)) = (&self.notifier, self.routine(&routine_id)) {
-            notifier.run_ended(&record, &routine, self.completion_notifications());
-        }
-        self.pause_after_repeated_failures(&routine_id);
+        self.report_run_ended(&record);
         if let Some(messages) = late {
             let joined = messages.join("\n\n");
             if !self.continue_session(&record, &joined) {
@@ -204,6 +201,15 @@ impl Scheduler {
                 "{routine_id}: a late message could not continue the session"
             ));
         }
+    }
+
+    /// Tells the user a run ended and pauses its routine after repeated failures. Every ended run
+    /// comes through here, including one whose launch failed and so never finished.
+    pub(crate) fn report_run_ended(&self, record: &RunRecord) {
+        if let (Some(notifier), Some(routine)) = (&self.notifier, self.routine(&record.routine_id)) {
+            notifier.run_ended(record, &routine, self.completion_notifications());
+        }
+        self.pause_after_repeated_failures(&record.routine_id);
     }
 
     fn pause_after_repeated_failures(&self, routine_id: &str) {

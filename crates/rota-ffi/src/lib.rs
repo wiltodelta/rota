@@ -12,10 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-pub use control_ffi::{
-    RotaControlReplyFn, RotaControlRequestCallback, RotaControlServerHandle, rota_control_server_free,
-    rota_control_server_start,
-};
+pub use control_ffi::{RotaControlServerHandle, rota_control_server_free, rota_control_server_start};
 pub use scheduler_ffi::{
     RotaEventCallback, RotaSchedulerHandle, rota_scheduler_call, rota_scheduler_create, rota_scheduler_free,
     rota_scheduler_snapshot,

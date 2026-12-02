@@ -29,7 +29,7 @@ const EVENT_ROUTINE_ADDED: u32 = 4;
 const EVENT_SESSION_NOTIFIED: u32 = 5;
 
 pub struct RotaSchedulerHandle {
-    scheduler: Arc<Scheduler>,
+    pub(crate) scheduler: Arc<Scheduler>,
 }
 
 struct FfiNotifier {

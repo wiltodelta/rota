@@ -23,14 +23,6 @@ typedef enum RotaSchedulerEventKind {
 
 typedef void (*RotaEventCallback)(uintptr_t ctx, uint32_t kind, const char *payload_json);
 
-typedef void (*RotaControlReplyFn)(uintptr_t reply_ctx, const char *response_json);
-typedef void (*RotaControlRequestCallback)(
-    uintptr_t ctx,
-    const char *method,
-    const char *params_json,
-    uintptr_t reply_ctx,
-    RotaControlReplyFn reply_fn
-);
 
 void rota_string_free(char *ptr);
 
@@ -56,9 +48,8 @@ char *rota_scheduler_call(
 void rota_scheduler_free(RotaSchedulerHandle *handle);
 
 RotaControlServerHandle *rota_control_server_start(
+    const RotaSchedulerHandle *scheduler,
     const char *socket_path,
-    uintptr_t ctx,
-    RotaControlRequestCallback callback,
     char **out_error
 );
 

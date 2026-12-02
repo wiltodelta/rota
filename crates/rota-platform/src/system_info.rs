@@ -150,10 +150,12 @@ pub fn inspect_image_bytes(bytes: &[u8]) -> Option<ImageInspection> {
         });
     }
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        // Only the extended format can animate: its `VP8X` header sets the animation flag (0x02).
+        let animated = bytes.len() >= 21 && &bytes[12..16] == b"VP8X" && bytes[20] & 0x02 != 0;
         return Some(ImageInspection {
             mime: "image/webp",
             extension: "webp",
-            animated: false,
+            animated,
         });
     }
     None
@@ -345,5 +347,22 @@ mod tests {
     fn truncated_gif_counts_frames_it_reached() {
         let bytes = gif(2);
         assert!(!inspect_image_bytes(&bytes[..bytes.len() / 2]).unwrap().animated);
+    }
+
+    /// A RIFF/WEBP header followed by a `VP8X` chunk whose flags byte is `flags`.
+    fn webp_extended(flags: u8) -> Vec<u8> {
+        let mut out = b"RIFF\x00\x00\x00\x00WEBPVP8X".to_vec();
+        out.extend_from_slice(&[10, 0, 0, 0, flags, 0, 0, 0, 1, 0, 0, 1, 0, 0]);
+        out
+    }
+
+    #[test]
+    fn webp_animation_flag_decides_animated() {
+        let animated = inspect_image_bytes(&webp_extended(0x02)).unwrap();
+        assert_eq!(animated.mime, "image/webp");
+        assert!(animated.animated);
+        assert!(!inspect_image_bytes(&webp_extended(0x10)).unwrap().animated);
+        let simple = b"RIFF\x00\x00\x00\x00WEBPVP8 \x00\x00\x00\x00";
+        assert!(!inspect_image_bytes(simple).unwrap().animated);
     }
 }

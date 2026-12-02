@@ -118,16 +118,7 @@ impl Scheduler {
     }
 
     pub(crate) fn has_native_conflict(&self, record: &RunRecord) -> bool {
-        let Some(session) = &record.session_id else {
-            return false;
-        };
-        let g = self.state.lock().unwrap();
-        let matches = |other: &RunRecord| {
-            other.id != record.id
-                && other.harness == record.harness
-                && other.session_id.as_ref() == Some(session)
-        };
-        g.active.values().any(matches) || g.surviving_sessions.values().any(matches)
+        self.state.lock().unwrap().native_conflict(record)
     }
 
     pub fn can_message(&self, record: &RunRecord) -> bool {
