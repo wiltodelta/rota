@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::model::RunOutcome;
 use crate::runners::{GrokAcpRun, GrokRecovery, SubagentStatus};
-use crate::transcript::{PlanStep, ToolOutput, TranscriptItemKind};
+use crate::transcript::{PlanStep, ToolOutput, TranscriptItemKind, TranscriptService};
 
 #[derive(Debug, Clone, Default)]
 pub struct GrokActivity {
@@ -245,6 +245,33 @@ impl GrokAcpRun {
         }
     }
 
+    /// The note for a compaction update, live or archived.
+    pub(super) fn compaction(update: &Value) -> Option<&'static str> {
+        match update.get("sessionUpdate").and_then(Value::as_str) {
+            Some("auto_compact_completed") => Some(TranscriptService::COMPACTED),
+            Some("auto_compact_failed") => Some(TranscriptService::COMPACTION_FAILED),
+            _ => None,
+        }
+    }
+
+    fn note_compaction(&self, params: &Value, sid: &str) {
+        if params.get("sessionId").and_then(Value::as_str) != Some(sid) {
+            return;
+        }
+        let Some(text) = params.get("update").and_then(Self::compaction) else {
+            return;
+        };
+        // A loaded session replays its events, so the event ID keeps one note per compaction.
+        let nid = params
+            .get("_meta")
+            .and_then(|m| m.get("eventId"))
+            .and_then(Value::as_str)
+            .map(|id| format!("grok/{sid}/event/{id}/compaction"));
+        self.journal.end_text();
+        self.journal
+            .record_with_native(TranscriptItemKind::Status, text, nid.as_deref());
+    }
+
     fn track_activity(&self, method: &str, params: &Value) {
         let sid = self.state.lock().unwrap().session_id.clone();
         if params.get("sessionId").and_then(Value::as_str) == sid.as_deref()
@@ -260,6 +287,7 @@ impl GrokAcpRun {
         let Some(sid) = sid else {
             return;
         };
+        self.note_compaction(params, &sid);
         let (matched, loading) = {
             let mut g = self.state.lock().unwrap();
             (g.activity.read(method, params, &sid), g.loading)

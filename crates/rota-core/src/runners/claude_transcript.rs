@@ -27,6 +27,7 @@ pub enum ClaudeTranscript {
     },
     ApiError(String),
     TurnEnded,
+    Compacted,
     Other,
 }
 
@@ -139,6 +140,9 @@ impl ClaudeTranscript {
             Some("system") if entry.get("subtype").and_then(Value::as_str) == Some("turn_duration") => {
                 Self::TurnEnded
             }
+            Some("system") if entry.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => {
+                Self::Compacted
+            }
             _ => Self::Other,
         }
     }
@@ -171,7 +175,10 @@ impl ClaudeTranscript {
     }
 
     fn user_entry(entry: &Value) -> Self {
-        if entry.get("isMeta").and_then(Value::as_bool) == Some(true) {
+        if ["isMeta", "isCompactSummary"]
+            .iter()
+            .any(|flag| entry.get(flag).and_then(Value::as_bool) == Some(true))
+        {
             return Self::Other;
         }
         let Some(text) = Self::user_text(entry) else {

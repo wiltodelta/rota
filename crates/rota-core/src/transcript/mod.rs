@@ -105,7 +105,10 @@ impl TranscriptItem {
 
     pub fn presented(&self) -> Self {
         let mut item = self.clone();
-        if item.kind == TranscriptItemKind::User && TranscriptService::title(&item.text).is_some() {
+        if item.kind == TranscriptItemKind::User
+            && (TranscriptService::title(&item.text).is_some()
+                || TranscriptService::is_compaction_summary(&item.text))
+        {
             item.kind = TranscriptItemKind::Status;
         }
         if item.kind == TranscriptItemKind::Status

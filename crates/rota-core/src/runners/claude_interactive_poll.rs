@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::model::SessionConfiguration;
 use crate::runners::{ClaudeInteractiveRun, ClaudeTranscript, ScreenRun, StreamJsonFormatter};
-use crate::transcript::{TranscriptItemKind, TranscriptService};
+use crate::transcript::{Outgoing, TranscriptItemKind, TranscriptService};
 
 impl ClaudeInteractiveRun {
     /// How long Claude may take to leave after `/exit` before its screen is quit.
@@ -152,7 +152,7 @@ impl ClaudeInteractiveRun {
             ClaudeTranscript::Assistant { .. } | ClaudeTranscript::ApiError(_) => {
                 g.turn_ended = false;
             }
-            ClaudeTranscript::Other => {}
+            ClaudeTranscript::Compacted | ClaudeTranscript::Other => {}
         }
     }
 
@@ -168,7 +168,7 @@ impl ClaudeInteractiveRun {
             match entry {
                 ClaudeTranscript::ApiError(_) => g.errored_at = Some(now_up),
                 // Bookkeeping and tool results show Claude still busy: the silence starts again.
-                ClaudeTranscript::Other => {
+                ClaudeTranscript::Compacted | ClaudeTranscript::Other => {
                     if g.errored_at.is_some() {
                         g.errored_at = Some(now_up);
                     }
@@ -183,7 +183,7 @@ impl ClaudeInteractiveRun {
             ClaudeTranscript::User(text) => {
                 let skip = {
                     let mut g = self.state.lock().unwrap();
-                    if g.prompt_pending && text.trim() == self.spec.prompt.trim() {
+                    if g.prompt_pending && Outgoing::same_text(&text, &self.spec.prompt) {
                         g.prompt_pending = false;
                         true
                     } else {
@@ -226,6 +226,10 @@ impl ClaudeInteractiveRun {
             }
             ClaudeTranscript::Service(text) => {
                 self.journal.record(TranscriptItemKind::Status, &text);
+            }
+            ClaudeTranscript::Compacted => {
+                self.journal
+                    .record(TranscriptItemKind::Status, TranscriptService::COMPACTED);
             }
             ClaudeTranscript::ApiError(text) => {
                 self.state.lock().unwrap().failed = true;

@@ -93,10 +93,15 @@ pub struct Outgoing {
 }
 
 impl Outgoing {
+    /// Claude's input field turns a pasted tab into four spaces, so only the words must match.
+    pub fn same_text(a: &str, b: &str) -> bool {
+        a == b || a.split_whitespace().eq(b.split_whitespace())
+    }
+
     pub fn count(text: &str, items: &[TranscriptItem]) -> usize {
         items
             .iter()
-            .filter(|i| i.kind == TranscriptItemKind::User && i.text == text)
+            .filter(|i| i.kind == TranscriptItemKind::User && Self::same_text(&i.text, text))
             .count()
     }
 
@@ -108,6 +113,18 @@ impl Outgoing {
 pub struct TranscriptService;
 
 impl TranscriptService {
+    /// The chat's note where a harness replaced earlier context with a summary.
+    pub const COMPACTED: &'static str = "Context compacted";
+    pub const COMPACTION_FAILED: &'static str = "Context compaction failed";
+
+    /// Claude's summary saved as a user message by an older version. Kept out of `title`, which the
+    /// Claude parsers also use: there the boundary record already gives the note.
+    pub fn is_compaction_summary(text: &str) -> bool {
+        text.trim_start().starts_with(
+            "This session is being continued from a previous conversation that ran out of context.",
+        )
+    }
+
     pub fn title(text: &str) -> Option<&'static str> {
         let trimmed = text.trim();
         if trimmed == "[Request interrupted by user for tool use]" {

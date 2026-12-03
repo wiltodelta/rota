@@ -251,7 +251,12 @@ public struct Outgoing: Equatable, Sendable {
     }
 
     public static func count(_ text: String, in items: [TranscriptItem]) -> Int {
-        items.filter { $0.kind == .user && $0.text == text }.count
+        items.filter { $0.kind == .user && sameText($0.text, text) }.count
+    }
+
+    /// Claude's input field turns a pasted tab into four spaces, so only the words must match.
+    private static func sameText(_ first: String, _ second: String) -> Bool {
+        first == second || first.split(whereSeparator: \.isWhitespace) == second.split(whereSeparator: \.isWhitespace)
     }
 
     public func delivered(in items: [TranscriptItem]) -> Bool {

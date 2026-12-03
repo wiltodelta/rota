@@ -94,6 +94,14 @@ impl ClaudeStreamRun {
                 self.journal
                     .record(TranscriptItemKind::Status, "Claude is retrying its request");
             }
+            Some("compact_boundary") => {
+                self.journal
+                    .record(TranscriptItemKind::Status, TranscriptService::COMPACTED);
+            }
+            Some("status") if event.get("compact_result").and_then(Value::as_str) == Some("failed") => {
+                self.journal
+                    .record(TranscriptItemKind::Status, TranscriptService::COMPACTION_FAILED);
+            }
             Some("background_tasks_changed") => {
                 let ids: HashSet<String> = event
                     .get("tasks")

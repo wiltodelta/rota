@@ -1680,6 +1680,7 @@ service that may host somebody else's work.
 | Tool images | result blocks | result blocks | RPC/native output blocks | ACP/archive images | no verified image result block | n/a |
 | Unsupported tool-result blocks | notice with details | notice with details | notice with details | notice with details | string output, no verified block format | n/a |
 | Subagent activity | native task notifications | native task notifications | root lifecycle/status items | spawn/finish updates | confirmed launch only | n/a |
+| Context compaction note | compact_boundary, failed status | compact_boundary | contextCompaction item | auto_compact completed/failed | native archive CHECKPOINT | n/a |
 | Live answer text | partial events | transcript entries | deltas | chunks | deltas | log |
 | Retry progress | api_retry status | api_error status | willRetry status | live retry payload unverified | CLI owns retries | n/a |
 | Recover after Rota restart | durable spool | surviving screen | native thread/turn history | load replay/active prompt | durable spool | surviving screen |
@@ -1697,6 +1698,19 @@ it shows "started" only. Its free-form worker messages do not provide a verified
 completion/failure lifecycle, and terminal archives have no equivalent structured
 launch event. Claude retains its native task notifications. These display notes
 do not change any harness's background-wait behavior.
+
+Harnesses compact their own context; Rota neither measures it nor triggers
+compaction. Each reported compaction is one "Context compacted" status note, and
+a failure Claude's stream or Grok reports is "Context compaction failed". Claude's
+summary, a user-role entry marked `isCompactSummary`, is neither shown as a user
+message nor counted as delivery of a pending one; journals from older versions
+show it as a collapsed service event. Antigravity's stream `checkpoint` step also
+covers conversation titles, so the note comes from the native archive, where every
+`CHECKPOINT` row is a compaction.
+
+A chat message stays "Sending…" until the session shows a user message with the
+same words. Whitespace is ignored because Claude's input field replaces pasted tabs
+with spaces.
 
 Antigravity tool steps preserve output and errors in both `DONE` and `ERROR`
 states, claiming `antigravity/<session>/<step>/error` on the wire before draining

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use crate::model::{AgentQuestion, QuestionAnswer, QuestionReceipt, QuestionRequest};
-use crate::transcript::{ToolOutput, ToolOutputPart, TranscriptItemKind};
+use crate::transcript::{ToolOutput, ToolOutputPart, TranscriptItemKind, TranscriptService};
 
 #[derive(Default)]
 pub struct CodexAsyncQuestions {
@@ -204,6 +204,11 @@ impl CodexItemOutput {
 
     fn specialized(item: &Value) -> Vec<CodexOutputEntry> {
         match item.get("type").and_then(Value::as_str) {
+            Some("contextCompaction") => vec![CodexOutputEntry {
+                kind: TranscriptItemKind::Status,
+                text: TranscriptService::COMPACTED.into(),
+                suffix: "/compaction".into(),
+            }],
             Some("functionCallOutput") => ToolOutput::content(item.get("output"))
                 .map(|text| {
                     vec![CodexOutputEntry {

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::model::{AgentQuestion, QuestionRequest, TerminalState};
 use crate::runners::NativeTranscriptEvent;
-use crate::transcript::TranscriptItemKind;
+use crate::transcript::{TranscriptItemKind, TranscriptService};
 
 #[derive(Default)]
 pub struct AntigravityTranscript {
@@ -81,6 +81,11 @@ impl AntigravityTranscript {
                 }
                 out
             }
+            // The archive's only checkpoints are compactions; the stream's also cover titles.
+            Some("CHECKPOINT") => vec![NativeTranscriptEvent::Item(
+                TranscriptItemKind::Status,
+                TranscriptService::COMPACTED.to_string(),
+            )],
             Some("ERROR_MESSAGE") => Self::error_text(entry)
                 .map(|e| vec![NativeTranscriptEvent::Item(TranscriptItemKind::Error, e)])
                 .unwrap_or_default(),
@@ -149,6 +154,7 @@ pub struct AntigravityQuestionArchive {
     seen: HashSet<String>,
     reasoning: Vec<IndexedEntry>,
     errors: Vec<IndexedEntry>,
+    compactions: Vec<IndexedEntry>,
     pub last_error_step: Option<i64>,
 }
 
@@ -195,6 +201,7 @@ impl AntigravityQuestionArchive {
             seen: HashSet::new(),
             reasoning: Vec::new(),
             errors: Vec::new(),
+            compactions: Vec::new(),
             last_error_step: None,
         })
     }
@@ -205,6 +212,10 @@ impl AntigravityQuestionArchive {
 
     pub fn take_reasoning(&mut self, through: Option<i64>) -> Vec<(String, String)> {
         Self::take_entries(&mut self.reasoning, through)
+    }
+
+    pub fn take_compactions(&mut self, through: Option<i64>) -> Vec<(String, String)> {
+        Self::take_entries(&mut self.compactions, through)
     }
 
     fn take_entries(list: &mut Vec<IndexedEntry>, through: Option<i64>) -> Vec<(String, String)> {
@@ -289,6 +300,16 @@ impl AntigravityQuestionArchive {
                 && self.seen.insert(id.clone())
             {
                 self.errors.push(IndexedEntry { step, id, text });
+            }
+        }
+        if row_type == Some("CHECKPOINT") {
+            let id = format!("antigravity/{}/{step}/compaction", self.session);
+            if self.seen.insert(id.clone()) {
+                self.compactions.push(IndexedEntry {
+                    step,
+                    id,
+                    text: TranscriptService::COMPACTED.to_string(),
+                });
             }
         }
         if row_type != Some("PLANNER_RESPONSE") {

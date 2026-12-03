@@ -1,8 +1,11 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
 
 use rota_core::model::Harness;
 use rota_core::runners::ExecutableDiscovery;
+use rota_core::{LaunchMode, LaunchSpec, MessageTransport, RunEvents, RunJournal, RunOutcome};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -85,4 +88,88 @@ pub fn configured_or_installed_executable(harness: Harness) -> Option<String> {
         eprintln!("Skipping {}: executable not installed at {path}", harness.title());
         None
     }
+}
+
+/// Two in-memory ends of a JSON-RPC connection.
+pub struct ChannelTransport {
+    tx: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    rx_slot: Mutex<Option<mpsc::Receiver<Vec<u8>>>>,
+}
+
+impl ChannelTransport {
+    pub fn pair() -> (Arc<Self>, Arc<Self>) {
+        let (tx_ab, rx_ab) = mpsc::channel();
+        let (tx_ba, rx_ba) = mpsc::channel();
+        let side = |tx, rx| {
+            Arc::new(Self {
+                tx: Mutex::new(Some(tx)),
+                rx_slot: Mutex::new(Some(rx)),
+            })
+        };
+        (side(tx_ab, rx_ba), side(tx_ba, rx_ab))
+    }
+}
+
+impl MessageTransport for ChannelTransport {
+    fn set_handlers(
+        &self,
+        on_message: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
+        on_close: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(rx) = self.rx_slot.lock().unwrap().take() {
+            std::thread::spawn(move || {
+                while let Ok(msg) = rx.recv() {
+                    on_message(msg);
+                }
+                on_close();
+            });
+        }
+    }
+
+    fn send(&self, message: &[u8]) {
+        if let Some(tx) = self.tx.lock().unwrap().as_ref() {
+            let _ = tx.send(message.to_vec());
+        }
+    }
+
+    fn close(&self) {
+        let _ = self.tx.lock().unwrap().take();
+    }
+}
+
+pub fn spec(dir: &Path, executable: &Path, mode: LaunchMode) -> LaunchSpec {
+    let log = dir.join("session.log");
+    std::fs::write(&log, b"").expect("create log");
+    LaunchSpec {
+        executable: executable.to_string_lossy().into_owned(),
+        prompt: "Work".into(),
+        arguments: Vec::new(),
+        working_directory: dir.to_string_lossy().into_owned(),
+        environment: HashMap::new(),
+        mode,
+        timeout_secs: None,
+        log,
+        resume: None,
+        model: None,
+        effort: None,
+        notice: None,
+        terminal_transcript: None,
+        adopt: false,
+    }
+}
+
+pub fn journal(spec: &LaunchSpec) -> (Arc<RunJournal>, mpsc::Receiver<RunOutcome>) {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let events = RunEvents::new(
+        |_| {},
+        move |o| {
+            let _ = tx.lock().unwrap().send(o);
+        },
+    );
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&spec.log)
+        .expect("open log");
+    (RunJournal::new(file, events, None, None), rx)
 }

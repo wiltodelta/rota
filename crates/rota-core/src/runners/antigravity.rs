@@ -328,30 +328,38 @@ impl AntigravityRun {
                 let raw = {
                     let q_arch = g.questions.as_mut().unwrap();
                     q_arch.read(is_final).map(|qs| {
-                        let (errs, reas) = if !writing {
-                            (q_arch.take_errors(bound), q_arch.take_reasoning(bound))
+                        let (errs, reas, notes) = if !writing {
+                            (
+                                q_arch.take_errors(bound),
+                                q_arch.take_reasoning(bound),
+                                q_arch.take_compactions(bound),
+                            )
                         } else {
-                            (Vec::new(), Vec::new())
+                            (Vec::new(), Vec::new(), Vec::new())
                         };
-                        (qs, errs, reas)
+                        (qs, errs, reas, notes)
                     })
                 };
-                raw.map(|(qs, errs, reas)| {
+                raw.map(|(qs, errs, reas, notes)| {
                     let filtered_errs: Vec<(String, String)> = errs
                         .into_iter()
                         .filter(|(_, txt)| g.reported_errors.insert(txt.clone()))
                         .collect();
-                    (qs, filtered_errs, reas)
+                    (qs, filtered_errs, reas, notes)
                 })
             } else {
-                Ok((Vec::new(), Vec::new(), Vec::new()))
+                Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()))
             }
         };
 
         match step_result {
-            Ok((qs, errs, reas)) => {
+            Ok((qs, errs, reas, notes)) => {
                 for q in qs {
                     self.journal.ask(q, false, |_| {});
+                }
+                for (id, txt) in notes {
+                    self.journal
+                        .record_with_native(TranscriptItemKind::Status, &txt, Some(&id));
                 }
                 for (id, txt) in errs {
                     self.journal

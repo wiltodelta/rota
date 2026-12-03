@@ -90,6 +90,10 @@ struct SessionView: View {
         .onChange(of: transcript?.hasEarlier == true, initial: true) { _, earlier in
             model.keyboard.setEarlierMessages(earlier, in: record.id)
         }
+        .onChange(of: transcript) {
+            let items = transcript?.items ?? []
+            outbox.removeAll { $0.delivered(in: items) }
+        }
         .onDisappear { model.keyboard.setEarlierMessages(false, in: record.id) }
         .onChange(of: current.nextQuestion?.id, initial: true) { _, id in
             if let draft = questionDraft { questionDrafts[draft.question.id] = draft }

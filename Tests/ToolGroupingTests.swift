@@ -3,6 +3,22 @@
 import XCTest
 
 final class ToolGroupingTests: XCTestCase {
+    func testMessageIsDeliveredWhenClaudeReplacesItsTabs() {
+        let sent = Outgoing(text: "2.\tFix all three? -- yes", seen: 0)
+        let shown = TranscriptItem(id: 0, kind: .user, text: "2.    Fix all three? -- yes")
+        XCTAssertTrue(sent.delivered(in: [shown]))
+        XCTAssertFalse(sent.delivered(in: [TranscriptItem(id: 0, kind: .user, text: "2. Fix all")]))
+        XCTAssertFalse(Outgoing(text: shown.text, seen: 1).delivered(in: [shown]))
+    }
+
+    func testOlderCompactionSummaryIsAServiceEvent() {
+        let summary = "This session is being continued from a previous conversation that ran out of context. Synthetic."
+        let item = TranscriptItem(id: 0, kind: .user, text: summary)
+        XCTAssertEqual(item.presented.kind, .status)
+        XCTAssertEqual(TranscriptService.title(summary), "Context compacted")
+        XCTAssertNil(TranscriptService.title("Please compact the context"))
+    }
+
     func testEmptyReasoningDoesNotCreateDisclosureRowsOrSplitTools() {
         let items = [
             TranscriptItem(id: 0, kind: .tool, text: "Read"),

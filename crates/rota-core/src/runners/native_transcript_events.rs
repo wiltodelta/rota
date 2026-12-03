@@ -5,7 +5,7 @@ use crate::runners::{
     AntigravityTranscript, ClaudeTranscript, GrokAcpRun, GrokToolOutput, NativeTranscript,
     NativeTranscriptEvent, StreamJsonFormatter, SubagentStatus,
 };
-use crate::transcript::{ToolOutput, TranscriptItemKind};
+use crate::transcript::{ToolOutput, TranscriptItemKind, TranscriptService};
 
 impl NativeTranscript {
     pub fn events(data: &[u8], harness: Harness) -> Result<Vec<NativeTranscriptEvent>, String> {
@@ -62,6 +62,7 @@ impl NativeTranscript {
             ClaudeTranscript::TurnEnded => {
                 vec![NativeTranscriptEvent::State(TerminalState::Waiting)]
             }
+            ClaudeTranscript::Compacted => vec![Self::status(TranscriptService::COMPACTED)],
             ClaudeTranscript::Background { .. } | ClaudeTranscript::Other => StreamJsonFormatter::items(data)
                 .into_iter()
                 .map(|i| NativeTranscriptEvent::Item(i.kind, i.text))
@@ -95,8 +96,12 @@ impl NativeTranscript {
                     let Some(item) = payload.get("item") else {
                         return Vec::new();
                     };
-                    if item.get("type").and_then(Value::as_str) != Some("UserMessage") {
-                        return Vec::new();
+                    match item.get("type").and_then(Value::as_str) {
+                        Some("ContextCompaction") => {
+                            return vec![Self::status(TranscriptService::COMPACTED)];
+                        }
+                        Some("UserMessage") => {}
+                        _ => return Vec::new(),
                     }
                     Self::extract_text(item)
                         .map(|t| vec![NativeTranscriptEvent::Item(TranscriptItemKind::User, t)])
@@ -194,6 +199,9 @@ impl NativeTranscript {
             Some("subagent_spawned" | "subagent_finished") => SubagentStatus::grok(update)
                 .map(|t| vec![NativeTranscriptEvent::Item(TranscriptItemKind::Status, t)])
                 .unwrap_or_default(),
+            Some("auto_compact_completed" | "auto_compact_failed") => GrokAcpRun::compaction(update)
+                .map(|t| vec![Self::status(t)])
+                .unwrap_or_default(),
             Some("config_option_update") => {
                 vec![NativeTranscriptEvent::Configuration(SessionConfiguration::acp(
                     update,
@@ -220,6 +228,10 @@ impl NativeTranscript {
             }
             _ => Vec::new(),
         }
+    }
+
+    fn status(text: &str) -> NativeTranscriptEvent {
+        NativeTranscriptEvent::Item(TranscriptItemKind::Status, text.to_string())
     }
 
     fn extract_text(msg: &Value) -> Option<String> {

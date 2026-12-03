@@ -6,6 +6,11 @@ public enum TranscriptService {
     public static func title(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed == "[Request interrupted by user for tool use]" { return "Tool use interrupted" }
+        // Older journals saved Claude's compaction summary as a user message.
+        if trimmed.hasPrefix(
+            "This session is being continued from a previous conversation that ran out of context.") {
+            return "Context compacted"
+        }
         return taskIDs(text).isEmpty ? nil : "Background task notification"
     }
 

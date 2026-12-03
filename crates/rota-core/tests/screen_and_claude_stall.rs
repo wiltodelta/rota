@@ -1,6 +1,11 @@
+#[allow(dead_code)]
+mod common;
+
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use common::{TempDir, journal, spec};
 use rota_core::{
     ClaudeInteractiveRun, LaunchMode, LaunchSpec, NetworkFailure, RunEvents, RunJournal, RunOutcome,
     ScreenRun,
@@ -180,4 +185,25 @@ fn claude_interactive_api_error_followed_by_silence_ends_turn() {
 
     journal.finish(RunOutcome::Cancelled);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn claude_prompt_with_replaced_tabs_is_shown_once() {
+    let dir = TempDir::new("rota-tabs-claude");
+    let mut spec = spec(dir.path(), Path::new("/bin/false"), LaunchMode::ClaudeInteractive);
+    spec.prompt = "1.\tWork".into();
+    let log = spec.log.clone();
+    let (journal, _done) = journal(&spec);
+    let run = ClaudeInteractiveRun::new_for_test(
+        spec,
+        Arc::clone(&journal),
+        "synthetic",
+        dir.path(),
+        Arc::new(|| 0.0),
+    );
+    let entry = json!({"type": "user", "message": {"role": "user", "content": "1.    Work"}});
+    run.handle_entry(&serde_json::to_vec(&entry).unwrap());
+    journal.finish(RunOutcome::Succeeded);
+    let text = std::fs::read_to_string(&log).expect("read log");
+    assert!(!text.contains("[you]"));
 }
