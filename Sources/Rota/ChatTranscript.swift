@@ -456,9 +456,10 @@ private struct TurnFooter: View {
         HStack(spacing: metrics.points(10)) {
             // Capitalize legacy status text at the start of this clause.
             Text([record.endedAt?.formatted(date: .omitted, time: .shortened),
-                  status.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? record.outcome.title]
+                  record.isReconnecting ? record.statusTitle
+                      : status.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? record.outcome.title]
                 .compactMap { $0 }.joined(separator: " \u{00B7} "))
-                .foregroundStyle(record.outcome.isFailure ? Color.errorText : Color.secondaryText)
+                .foregroundStyle(record.showsFailure ? Color.errorText : Color.secondaryText)
             Hairline()
         }
         .font(model.chatText.small)

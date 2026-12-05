@@ -27,7 +27,7 @@ enum SessionFilter: String, CaseIterable, Identifiable {
         case .running: return record.outcome == .running
         case .needsAttention: return needsAttention
         case .unread: return record.isUnread
-        case .failed: return record.outcome.isFailure
+        case .failed: return record.showsFailure
         case .completed: return record.outcome == .succeeded && !needsAttention
         }
     }

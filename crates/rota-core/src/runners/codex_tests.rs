@@ -88,6 +88,7 @@ struct Harness {
     transport: Arc<FakeTransport>,
     questions: Arc<Mutex<Vec<AgentQuestion>>>,
     resolved: Arc<Mutex<Vec<String>>>,
+    undelivered: Arc<Mutex<Vec<String>>>,
     finished: mpsc::Receiver<RunOutcome>,
     log: PathBuf,
 }
@@ -133,6 +134,9 @@ fn harness_with_recheck(
     events.question = Arc::new(move |question, _| q.lock().unwrap().push(question));
     let r = Arc::clone(&resolved);
     events.question_resolved = Arc::new(move |id| r.lock().unwrap().push(id));
+    let undelivered = Arc::new(Mutex::new(Vec::new()));
+    let u = Arc::clone(&undelivered);
+    events.undelivered = Arc::new(move |message| u.lock().unwrap().push(message));
     let journal = RunJournal::new(File::create(&log).unwrap(), events, None, None);
     let spec = LaunchSpec {
         executable: "/usr/bin/false".into(),
@@ -160,6 +164,7 @@ fn harness_with_recheck(
         transport,
         questions,
         resolved,
+        undelivered,
         finished,
         log,
     }
@@ -285,17 +290,21 @@ fn stopping_while_history_loads_finishes_after_the_recheck() {
 }
 
 #[test]
-fn finishing_reasks_a_question_whose_answer_was_not_delivered() {
+fn a_lost_connection_holds_an_undelivered_answer_for_the_reconnect() {
     within(Duration::from_secs(5), || {
         let h = harness(None, fresh_thread);
         h.attach(None);
         let question = offer_question(&h);
-        h.run.send(&answer(&question));
+        let reply = answer(&question);
+        h.run.send(&reply);
         h.transport.hang_up();
         assert!(h.finished.recv_timeout(Duration::from_secs(1)).is_ok());
-        let asked = h.questions.lock().unwrap().clone();
-        assert_eq!(asked.len(), 2, "the unanswered question is asked again");
-        assert_eq!(asked[1].id, question.id);
+        assert_eq!(h.undelivered.lock().unwrap().clone(), vec![reply]);
+        assert_eq!(
+            h.questions.lock().unwrap().len(),
+            1,
+            "the answer goes to the reconnected session, so the question is not asked again"
+        );
     });
 }
 
@@ -330,6 +339,27 @@ fn steering_an_answer_that_lands_resolves_the_question() {
         let question = offer_question(&h);
         h.run.send(&answer(&question));
         assert_eq!(h.resolved.lock().unwrap().clone(), vec![question.id]);
+    });
+}
+
+#[test]
+fn a_message_steered_into_a_closed_connection_waits_for_the_reconnect() {
+    within(Duration::from_secs(5), || {
+        let h = harness(None, |method, params| match method {
+            "turn/start" => Some(Ok(json!({"turn": {"id": "u1"}}))),
+            // The steer never gets a reply: the connection closes while it waits.
+            "turn/steer" => None,
+            _ => fresh_thread(method, params),
+        });
+        h.attach(None);
+        h.run.send("Why so long?");
+        assert!(h.transport.saw("turn/steer"));
+        h.transport.hang_up();
+        assert!(h.finished.recv_timeout(Duration::from_secs(1)).is_ok());
+        assert_eq!(
+            h.undelivered.lock().unwrap().clone(),
+            vec!["Why so long?".to_string()]
+        );
     });
 }
 

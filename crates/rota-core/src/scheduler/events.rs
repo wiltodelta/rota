@@ -160,7 +160,8 @@ impl Scheduler {
         record.ended_at = Some(self.now());
         self.save_record(&record);
 
-        let resume = if record.needs_reconciliation == Some(true) {
+        let unknown = record.needs_reconciliation == Some(true);
+        let resume = if unknown {
             self.reserve_unverified(&record);
             false
         } else {
@@ -169,8 +170,10 @@ impl Scheduler {
         Self::LOG.info(&format!("{routine_id} ended: {}", outcome.title()));
         self.report_run_ended(&record);
         if let Some(messages) = late {
-            let joined = messages.join("\n\n");
-            if !self.continue_session(&record, &joined) {
+            // The native session may still be working; its messages wait for Rota to reconnect.
+            if unknown {
+                self.hold_for_reconnect(run_id, messages);
+            } else if !self.continue_session(&record, &messages.join("\n\n")) {
                 Self::LOG.error(&format!(
                     "{routine_id}: a late message could not continue the session"
                 ));
@@ -193,13 +196,18 @@ impl Scheduler {
                 return;
             }
         }
-        if let Some(record) = self.current_record_in(run_id, Some(routine_id))
-            && record.outcome != RunOutcome::Running
-            && !self.continue_session(&record, message)
-        {
-            Self::LOG.error(&format!(
-                "{routine_id}: a late message could not continue the session"
-            ));
+        match self.current_record_in(run_id, Some(routine_id)) {
+            Some(record) if record.needs_reconciliation == Some(true) => {
+                self.hold_for_reconnect(run_id, [message.to_string()]);
+            }
+            Some(record)
+                if record.outcome != RunOutcome::Running && !self.continue_session(&record, message) =>
+            {
+                Self::LOG.error(&format!(
+                    "{routine_id}: a late message could not continue the session"
+                ));
+            }
+            _ => {}
         }
     }
 

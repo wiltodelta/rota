@@ -16,6 +16,17 @@ final class UXAuditTests: XCTestCase {
         XCTAssertEqual(record.statusTitle, "Failed (exit 1)", "A failure still reads as a failure")
     }
 
+    func testASessionWhoseConnectionWasLostReadsAsReconnectingNotAsAFailure() {
+        var record = RunRecord(routineID: "a", trigger: .scheduled, harness: .codex,
+                               startedAt: Date(timeIntervalSince1970: 0), outcome: .interrupted)
+        record.needsReconciliation = true
+        XCTAssertEqual(record.statusTitle, "Reconnecting")
+        XCTAssertFalse(record.showsFailure)
+        record.needsReconciliation = nil
+        XCTAssertEqual(record.statusTitle, "Interrupted")
+        XCTAssertTrue(record.showsFailure)
+    }
+
     func testTheNewRoutineSheetNamesTheIdTheWayItsFieldIsLabeled() {
         var draft = Routine(id: "", name: "", workingDirectory: "/", schedule: "0 9 * * 1-5", enabled: true,
                             prompt: "run")

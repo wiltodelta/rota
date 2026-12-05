@@ -69,7 +69,8 @@ stateDiagram-v2
     Finished --> Running: explicit continuation or next scheduled run
 ```
 
-Reconciliation never sends a prompt. Unknown native state (`needsReconciliation` in the session API) reserves the routine,
+Reconciliation never sends a prompt of its own; it only forwards the user messages the lost
+connection held back once it adopts the session. Unknown native state (`needsReconciliation` in the session API) reserves the routine,
 including across Rota restarts and retention. Its ownership record cannot be
 deleted while native state is unknown, so manual launches, scheduled slots and chat
 cannot create another writer. A verified final network failure can still use

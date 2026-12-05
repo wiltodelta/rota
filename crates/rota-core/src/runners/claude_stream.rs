@@ -182,9 +182,12 @@ impl RunControl for ClaudeStreamRun {
         }
         self.journal.record(TranscriptItemKind::User, message);
         let bytes = Self::user_message_bytes(message);
+        // The message never reached Claude; Rota sends it on once the session ends or reconnects.
         if let Err(err) = self.capture.write_input(&bytes) {
-            self.journal
-                .line(&format!("[rota: message not delivered: {err}]"));
+            self.journal.line(&format!(
+                "[rota: message not delivered: {err}; it will be sent again when the session continues]"
+            ));
+            self.journal.undelivered(message);
         }
     }
 }

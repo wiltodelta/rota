@@ -404,6 +404,14 @@ impl CodexDaemonRun {
                     "input": HarnessInput::blocks(&message, LaunchMode::CodexDaemon),
                 }),
                 move |res| match res {
+                    // The connection died, not the session: the message waits for Rota to
+                    // reconnect instead of being lost.
+                    Err(err) if err.connection_closed => {
+                        me.journal.line(
+                            "[rota: connection lost; the message will be sent again once Rota reconnects]",
+                        );
+                        me.journal.undelivered(&msg_copy);
+                    }
                     Err(err) => {
                         me.journal
                             .line(&format!("[rota: message not delivered: {}]", err.message));

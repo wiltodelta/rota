@@ -16,6 +16,8 @@ pub use websocket::{WebSocketTransport, WsFrame};
 pub struct JsonRpcError {
     pub message: String,
     pub server_code: Option<String>,
+    /// The connection ended before a reply came, as opposed to an error the peer sent.
+    pub connection_closed: bool,
 }
 
 impl JsonRpcError {
@@ -23,6 +25,15 @@ impl JsonRpcError {
         Self {
             message: message.into(),
             server_code,
+            connection_closed: false,
+        }
+    }
+
+    /// What every request still waiting gets when its connection ends.
+    pub fn closed() -> Self {
+        Self {
+            connection_closed: true,
+            ..Self::new("connection closed", None)
         }
     }
 }
@@ -138,7 +149,7 @@ impl JsonRpcPeer {
             let mut g = self.state.lock().unwrap();
             if g.closed {
                 drop(g);
-                reply(Err(JsonRpcError::new("connection closed", None)));
+                reply(Err(JsonRpcError::closed()));
                 return;
             }
             let id = g.next_id;
@@ -313,7 +324,7 @@ impl JsonRpcPeer {
         };
         self.deliver(move || {
             for r in waiting {
-                r(Err(JsonRpcError::new("connection closed", None)));
+                r(Err(JsonRpcError::closed()));
             }
             if let Some(cb) = on_close {
                 cb();

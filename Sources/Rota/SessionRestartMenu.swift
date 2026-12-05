@@ -37,7 +37,8 @@ struct SessionRestartMenu: View {
         .menuIndicator(.hidden)
         .accessibilityLabel("Restart with…")
         .disabled(restarting || !model.scheduler.canRestart(record))
-        .help("Start a new session with this conversation's context. Uses the chosen harness's default model.")
+        .help(record.isReconnecting ? RunRecord.reconnectingHelp
+            : "Start a new session with this conversation's context. Uses the chosen harness's default model.")
         .accessibilityIdentifier(identifier)
     }
 }

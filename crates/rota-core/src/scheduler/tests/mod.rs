@@ -1,6 +1,7 @@
 //! Regression tests for scheduler state shared between runner and control-socket threads.
 
 mod races;
+mod reconnect;
 mod scheduling;
 
 use std::path::PathBuf;

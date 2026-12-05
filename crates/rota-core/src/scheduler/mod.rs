@@ -6,6 +6,7 @@ pub mod messaging;
 pub mod notifier;
 mod persistence;
 pub mod questions;
+mod reconciliation;
 pub mod resilience;
 pub mod seams;
 pub mod sessions;
@@ -58,6 +59,8 @@ pub(crate) struct SchedulerState {
     pub launch_ids: HashMap<Uuid, Uuid>,
     pub run_starts: HashMap<Uuid, Timestamp>,
     pub late_messages: HashMap<Uuid, Vec<String>>,
+    /// Messages a lost connection left undelivered, sent once the session is reconnected.
+    pub reconnect_messages: HashMap<Uuid, Vec<String>>,
     pub cached_history: HashMap<String, Vec<RunRecord>>,
     pub cached_sessions: Option<Vec<RunRecord>>,
     /// Advances on every history change, so a cache fill that started before it is dropped.
@@ -154,6 +157,7 @@ impl Scheduler {
                 launch_ids: HashMap::new(),
                 run_starts: HashMap::new(),
                 late_messages: HashMap::new(),
+                reconnect_messages: HashMap::new(),
                 cached_history: HashMap::new(),
                 cached_sessions: None,
                 cache_generation: 0,

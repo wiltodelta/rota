@@ -480,7 +480,14 @@ flowchart LR
   Antigravity after closing its input, any run already finished) hands a
   message back through `RunEvents.undelivered`; the scheduler keeps it until
   the run ends and then continues the session with it, so it is never dropped
-  while the composer reports it sent.
+  while the composer reports it sent. A message a lost connection kept from
+  the agent (a Codex `turn/steer` answered `connection closed`, a Claude stream
+  write that fails) comes back the same way. When the run ended with unknown
+  native state, the scheduler holds it in `reconnect_messages` and sends it
+  once reconciliation adopts the session, so the agent gets it inside the turn
+  it may still be working on. Grok is excluded: its `session/prompt` replies only
+  at the end of the turn, so a closed connection cannot tell a prompt Grok took
+  from one it never got, and resending could run it twice.
 - Runner adapters map supported output into a small Rota transcript contract.
   `RunJournal` serializes normalized JSONL and a readable log under one lock.
   `TranscriptReader` incrementally replays stable IDs, completed messages and
@@ -1769,6 +1776,10 @@ index …`) without exiting and left the run open for hours. Codex waits for a t
 completion even if Stop arrives before the start reply. A lost connection
 reserves the routine until reconciliation succeeds; scheduled slots, manual
 runs and follow-up messages cannot create another writer while state is unknown.
+The session shows as Reconnecting meanwhile, not as a failure: no failure
+notification, Failed filter or red status. Its disabled Delete and Restart
+controls say why. The ended run still counts toward pausing a routine after
+repeated failures.
 
 Recovery source IDs and native item IDs let new normalized logs replay missing
 output without appending known chunks again. Legacy journals lack these IDs;

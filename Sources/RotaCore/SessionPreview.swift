@@ -13,7 +13,7 @@ public enum SessionPreview {
         default: break
         }
         guard let snapshot else { return record.logPath == nil ? empty(record) : "Loading last message…" }
-        if record.outcome.isFailure,
+        if record.showsFailure,
            let error = snapshot.items.last(where: { $0.kind == .error && !$0.text.isEmpty }) {
             return plain(error.text)
         }

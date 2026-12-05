@@ -274,18 +274,32 @@ impl CodexDaemonRun {
         if self.journal.is_finished() {
             return;
         }
-        let (has_thread, pending, reopened) = {
+        let (state_unknown, pending) = {
             let mut g = self.state.lock().unwrap();
-            let pending = std::mem::take(&mut g.pending_messages);
-            let reopened: Vec<AgentQuestion> = pending
-                .iter()
-                .filter_map(|m| g.async_questions.undelivered(m))
-                .collect();
-            (g.thread_id.is_some(), pending, reopened)
+            (
+                g.thread_id.is_some() && !native_final,
+                std::mem::take(&mut g.pending_messages),
+            )
         };
-        if has_thread && !native_final {
+        if state_unknown {
             self.journal.require_reconciliation();
         }
+        // A message the turn never took goes on: into the next turn after a completed one, or
+        // into the session once Rota reconnects to it. A stopped or failed turn drops it.
+        if state_unknown || outcome == RunOutcome::Succeeded {
+            for msg in &pending {
+                self.journal.undelivered(msg);
+            }
+            self.journal.finish(outcome);
+            return;
+        }
+        let reopened: Vec<AgentQuestion> = {
+            let mut g = self.state.lock().unwrap();
+            pending
+                .iter()
+                .filter_map(|m| g.async_questions.undelivered(m))
+                .collect()
+        };
         for msg in pending {
             self.journal.record(TranscriptItemKind::User, &msg);
             self.journal

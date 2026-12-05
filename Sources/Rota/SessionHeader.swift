@@ -64,7 +64,7 @@ struct SessionHeader: View {
             Text([record.harness.title, record.trigger == .catchUp ? "missed slot, run late" : nil,
                   current.statusTitle].compactMap { $0 }.joined(separator: " \u{00B7} "))
                 .interfaceFont(.caption)
-                .foregroundStyle(record.outcome.isFailure ? Color.errorText : Color.secondaryText)
+                .foregroundStyle(current.showsFailure ? Color.errorText : Color.secondaryText)
             if let id = record.discussedSessionID,
                let source = model.scheduler.records(for: routine.id).first(where: { $0.id == id }) {
                 // A discussion leads back to the Shell run it asks about.
@@ -125,7 +125,7 @@ struct SessionHeader: View {
             model.sessionToDelete = record
         }
         .labelStyle(.iconOnly)
-        .help("Delete this session and its logs")
+        .help(current.isReconnecting ? RunRecord.reconnectingHelp : "Delete this session and its logs")
         .disabled(!model.scheduler.canDelete(current))
         .accessibilityIdentifier("deleteSession")
     }

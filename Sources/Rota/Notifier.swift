@@ -72,12 +72,13 @@ final class Notifier: NSObject, RunNotifying, UNUserNotificationCenterDelegate {
     }
 
     func runEnded(_ record: RunRecord, routine: Routine) {
-        guard record.outcome.isFailure || (record.outcome == .succeeded && notifyOnSuccess())
+        // A lost connection Rota is still retrying is not a failure yet.
+        guard record.showsFailure || (record.outcome == .succeeded && notifyOnSuccess())
         else { return }
         let content = UNMutableNotificationContent()
         content.title = routine.name
         content.body = "\(record.outcome.title) on \(record.harness.title)"
-        if record.outcome.isFailure { content.sound = .default }
+        if record.showsFailure { content.sound = .default }
         // A skipped slot has no session to open; its routine shows it.
         content.userInfo = record.isSkip ? [Self.routineKey: routine.id] : [Self.sessionKey: record.id.uuidString]
         post(content, id: record.id.uuidString, temporary: !requiresAttention(record))
@@ -109,7 +110,7 @@ final class Notifier: NSObject, RunNotifying, UNUserNotificationCenterDelegate {
     }
 
     private func requiresAttention(_ record: RunRecord?) -> Bool {
-        record?.attention != nil || record?.questions?.isEmpty == false || record?.outcome.isFailure == true
+        record?.attention != nil || record?.questions?.isEmpty == false || record?.showsFailure == true
     }
 
     /// Build the same content used for delivery without requesting notification permission.

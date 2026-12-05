@@ -60,7 +60,7 @@ struct SessionHistoryRow: View {
         } icon: {
             Image(systemName: statusSymbol)
                 .foregroundStyle(needsAttention ? Color.orange
-                    : record.outcome.isFailure && !record.isSkip ? Color.errorText : Color.secondaryText)
+                    : record.showsFailure && !record.isSkip ? Color.errorText : Color.secondaryText)
         }
             .interfaceFont(.caption)
             .labelStyle(.titleAndIcon)
@@ -75,6 +75,7 @@ struct SessionHistoryRow: View {
 
     private var statusSymbol: String {
         if needsAttention { return "exclamationmark.bubble.fill" }
+        if record.isReconnecting { return "arrow.triangle.2.circlepath" }
         switch record.outcome {
         case .running: return record.terminalState == .waiting ? "terminal" : "circle.dotted"
         case .succeeded: return "checkmark.circle"

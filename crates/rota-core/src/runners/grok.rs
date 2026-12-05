@@ -273,7 +273,7 @@ or confirm something"
                     .clone()
                     .unwrap_or_else(|| GrokRecovery::outcome(val.get("stopReason").and_then(Value::as_str))),
                 Err(err) => {
-                    if err.message == "connection closed" {
+                    if err.connection_closed {
                         self.journal.require_reconciliation();
                     }
                     self.journal.line(&format!("[error] {}", err.message));

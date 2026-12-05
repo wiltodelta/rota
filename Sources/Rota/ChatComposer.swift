@@ -286,7 +286,8 @@ struct ChatComposer: View {
     /// Why there is no field.
     private var note: String? {
         if record.needsReconciliation == true {
-            return "Checking the native session before starting more work. Rota will retry automatically."
+            return "Reconnecting to the session. Rota retries automatically "
+                + "and then sends any message that did not go through."
         }
         if running, model.scheduler.current(record.id)?.terminalState != nil {
             return "Reply and approve actions in Terminal, or close its window to continue here. "

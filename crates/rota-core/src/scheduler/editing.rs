@@ -126,6 +126,7 @@ impl Scheduler {
                 }
                 g.run_starts.remove(&rec.id);
                 g.late_messages.remove(&rec.id);
+                g.reconnect_messages.remove(&rec.id);
                 g.slept_through.remove(&rec.id);
             }
             g.pending_resumes.retain(|_, rid| rid != id);

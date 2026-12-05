@@ -114,10 +114,21 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
 
     /// Active runs, sessions awaiting user input, and non-skip failures stay visible individually.
     public var isProminent: Bool {
-        outcome == .running || needsAttention || (outcome.isFailure && !isSkip)
+        outcome == .running || isReconnecting || needsAttention || (showsFailure && !isSkip)
     }
 
+    /// Rota lost the connection to a native session that may still be working, and holds
+    /// deletes, restarts and messages until it reconnects.
+    public var isReconnecting: Bool { needsReconciliation == true && outcome != .running }
+
+    /// A failure to show as one; a lost connection being retried is not.
+    public var showsFailure: Bool { outcome.isFailure && !isReconnecting }
+
+    public static let reconnectingHelp = "Rota lost the connection to this session and is reconnecting. "
+        + "This becomes available once the session is back."
+
     public var statusTitle: String {
+        if isReconnecting { return "Reconnecting" }
         if awaitsReply { return "Needs your reply" }
         guard outcome == .running, let terminalState else { return outcome.title }
         return terminalState == .working ? "Working in Terminal" : "Waiting in Terminal"

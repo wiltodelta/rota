@@ -277,7 +277,7 @@ struct StatusDot: View {
 
     private func color(_ last: RunRecord?) -> Color {
         if model.scheduler.hasActiveSession(routine.id) { return .blue }
-        if last?.outcome.isFailure == true { return .red }
+        if last?.showsFailure == true { return .red }
         return routine.enabled ? .green : Color.secondary.opacity(0.5)
     }
 
@@ -287,7 +287,7 @@ struct StatusDot: View {
 
     private static func status(of routine: Routine, in scheduler: Scheduler, last: RunRecord?) -> String {
         if scheduler.hasActiveSession(routine.id) { return "Running" }
-        if let last, last.outcome.isFailure { return "Last run: \(last.outcome.title)" }
+        if let last, last.showsFailure { return "Last run: \(last.outcome.title)" }
         return routine.isScheduleComplete ? "Schedule complete" : routine.enabled ? "On schedule" : "Paused"
     }
 }

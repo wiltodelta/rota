@@ -180,7 +180,7 @@ private struct SessionRow: View {
         HStack(spacing: metrics.points(SidebarIconColumn.gap)) {
             HarnessStatusIcon(harness: record.harness, foreground: SidebarText.primary(onAccent: onAccent)) {
                 Group {
-                    if record.outcome == .running, record.terminalState != .waiting {
+                    if record.isReconnecting || (record.outcome == .running && record.terminalState != .waiting) {
                         RunActivityIndicator()
                     } else {
                         Circle()
@@ -250,7 +250,7 @@ private struct SessionRow: View {
         if record.outcome == .running { return .blue }
         if record.awaitsReply { return .orange }
         if record.outcome == .cancelled { return Color.secondary }
-        return record.outcome.isFailure ? .red : .green
+        return record.showsFailure ? .red : .green
     }
 }
 
