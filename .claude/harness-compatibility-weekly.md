@@ -1,5 +1,29 @@
 # Проверка совместимости агентов
 
+## 2026-12-06, 11:31 America/Los_Angeles
+
+Еженедельный обзор относительно сохранённой базы (с учётом локальных незакоммиченных изменений в рабочем дереве). Получены все 14 публичных источников манифеста (включая локально обновлённый `grok-protocol` и добавленный `grok-cli`) и все четыре установленных каталога (`installed-claude`, `installed-codex`, `installed-grok`, `installed-antigravity`), недоступных источников нет (0 ошибок получения). Все 18 источников совпали с базой (`unchanged`), отметки проверки обновлены через `accept` после dry run. URL, хеши, версии CLI и отметки времени хранятся в [progress.json](skills/harness-compatibility-weekly/state/progress.json). Сырые каталоги, локальные пути и данные аккаунта не публикуются.
+
+### Источники и установленные контракты
+
+- `scripts/check-harnesses.sh`: завершился с кодом 0 (90 пройденных тестов в `rota-cli` и `rota-core`, 0 ошибок, 3 явных пропуска opt-in live-проверок). Подтверждены нативные версии и каталоги моделей всех четырёх агентов без модельных turns (`installed_model_metadata_without_generation`), флаги всех четырёх CLI и сгенерированная схема Codex (`ServerRequest.json`, `ModelVerificationNotification.json`, `DynamicToolCallOutputContentItem`, `ThreadItemsListResponse.json`, `ThreadResumeParams.json`).
+- `uv run python -B -m unittest discover -s scripts/tests -p 'test_harness_review.py' -v`: 8 тестов без ошибок.
+- Недоступные источники: нет (0 ошибок получения).
+
+### Совместимость протоколов, моделей и вывода
+
+- Все 14 публичных источников (`codex-protocol`, `codex-models`, `codex-release`, `claude-stream`, `claude-models`, `claude-release`, `grok-protocol`, `grok-cli`, `grok-release`, `acp-content`, `acp-tools`, `antigravity-protocol`, `antigravity-models`, `antigravity-release`) и все четыре установленных каталога не изменились относительно сохранённой базы.
+- В локальном рабочем дереве присутствуют незакоммиченные правки, реализующие четыре ранее одобренных предложения (`AGY-ORCHESTRATOR-CATALOG`, `CODEX-MCP-TOOL-ERROR`, `CODEX-RESUME-EXCLUDE-TURNS`, `GROK-PROTOCOL-MANIFEST`): `crates/rota-core/src/runners/{catalog.rs, catalog_providers.rs, codex_session.rs, codex_support.rs, codex_tests.rs}`, `crates/rota-core/tests/{grok_and_antigravity_processes.rs, installed_harness_contracts.rs}`, `docs/harness-output-contract.md`, `scripts/fixtures/antigravity-catalog.sh` и `.claude/skills/harness-compatibility-weekly/sources.json`. Эти правки учтены как свидетельство и проверены через `scripts/check-harnesses.sh`, но не публикуются этой рутиной.
+- Shell: вендорского каталога моделей и протокола контентных блоков нет; совместимость без изменений.
+
+### Предлагаемые изменения кода
+
+Новых изменений кода по итогам этого обзора не требуется. Все шесть учтённых ранее предложений (`AGY-ORCHESTRATOR-CATALOG`, `CODEX-MCP-TOOL-ERROR`, `CODEX-RESUME-EXCLUDE-TURNS`, `GROK-PROTOCOL-MANIFEST`, `CODEX-MODEL-VERIFICATION`, `AGY-FINISHED-REASON`) имеют статус `resolved` в [attention.json](skills/harness-compatibility-weekly/state/attention.json); открытых решений оператора нет.
+
+### Проверки перед публикацией
+
+Код приложения, зависимости, `SKILL.md`, `sources.json` и регистрации планировщика этой рутиной не менялись. Выполнены `scripts/check-harnesses.sh` (код 0, экспорт установленных каталогов без модельных turns), модульные тесты `scripts/tests/test_harness_review.py` (8/8), `harness_review.py accept` (dry run и запись) и `routine-hygiene.sh` перед публикацией состояния через `routine-persist.sh`.
+
 ## 2026-12-06, 08:29 America/Los_Angeles
 
 Еженедельный обзор относительно сохранённой базы. Получены все 13 публичных источников манифеста и все четыре установленных каталога (`installed-claude`, `installed-codex`, `installed-grok`, `installed-antigravity`), недоступных источников нет (0 ошибок получения). Пять источников совпали с базой (`codex-protocol`, `claude-stream`, `grok-protocol`, `acp-content`, `acp-tools`), у 12 изменились SHA-256 (`antigravity-models`, `antigravity-protocol`, `antigravity-release`, `claude-models`, `claude-release`, `codex-models`, `codex-release`, `grok-release`, `installed-antigravity`, `installed-claude`, `installed-codex`, `installed-grok`). Все 12 изменившихся источников прочитаны и приняты через `accept` после dry run. URL, хеши, версии CLI и отметки времени хранятся в [progress.json](skills/harness-compatibility-weekly/state/progress.json). Сырые каталоги, локальные пути и данные аккаунта не публикуются.

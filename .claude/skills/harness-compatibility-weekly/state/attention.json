@@ -25,52 +25,52 @@
       "resolved_at": "2026-11-09T00:42:56Z"
     },
     "AGY-ORCHESTRATOR-CATALOG": {
-      "status": "pending",
+      "status": "resolved",
       "summary": "AntigravityCatalog.family drops fixed Orchestrator models that omit effort metadata, failing check-harnesses.sh; ModelOption.title also misses (XHigh)",
-      "action": "Operator approved a separate implementation and verification task on 2026-11-15; implementation remains pending",
+      "action": "Operator approved a separate implementation and verification task on 2026-11-15 and requested immediate implementation on 2026-12-06",
       "source": ".claude/harness-compatibility-weekly.md#agy-orchestrator-catalog-модели-antigravity-без-уровня-effort-и-суффикс-xhigh",
       "first_seen_at": "2026-11-15T19:19:14Z",
-      "updated_at": "2026-11-15T19:22:56Z",
+      "updated_at": "2026-12-06T16:40:30Z",
       "question_asked_at": "2026-11-15T19:20:54Z",
       "question_source": "Antigravity session c0068ed5-f78a-425f-bb82-fda1d81999f0: harness-compatibility-weekly, ask_question delivered 2026-11-15T19:20:54Z; operator approved the separate task in the same session at 2026-11-15T19:21:52Z",
-      "resolution": null,
-      "resolved_at": null
+      "resolution": "Implemented ASCII case-insensitive suffix stripping in ModelOption::strip_effort_suffix, strict effort JSON validation in AntigravityCatalog::family, updated scripts/fixtures/antigravity-catalog.sh and added regression tests in grok_and_antigravity_processes.rs (failed on old code); verified with check-harnesses.sh and maintain.sh",
+      "resolved_at": "2026-12-06T16:40:30Z"
     },
     "CODEX-MCP-TOOL-ERROR": {
-      "status": "pending",
+      "status": "resolved",
       "summary": "CodexItemOutput drops mcpToolCall.error.message on failed or declined MCP tool calls",
-      "action": "Operator approved a separate implementation and verification task on 2026-11-29; implementation remains pending",
+      "action": "Operator approved a separate implementation and verification task on 2026-11-29 and requested immediate implementation on 2026-12-06",
       "source": ".claude/harness-compatibility-weekly.md#codex-mcp-tool-error-сохранять-ошибки-mcp-вызовов-в-codexitemoutput",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:40:07Z",
+      "updated_at": "2026-12-06T16:40:30Z",
       "question_asked_at": "2026-11-29T23:37:27Z",
       "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z; operator approved the separate task in the same session at 2026-11-29T23:39:20Z",
-      "resolution": null,
-      "resolved_at": null
+      "resolution": "Implemented mcpToolCall.error extraction in CodexItemOutput::specialized (crates/rota-core/src/runners/codex_support.rs), updated docs/harness-output-contract.md, added unit and installed schema tests (failed on old code); verified with check-harnesses.sh and maintain.sh",
+      "resolved_at": "2026-12-06T16:40:30Z"
     },
     "CODEX-RESUME-EXCLUDE-TURNS": {
-      "status": "pending",
+      "status": "resolved",
       "summary": "CodexDaemonRun calls thread/resume without excludeTurns: true on paginated threads, hitting deprecated full-history hydration",
-      "action": "Operator approved a separate implementation and verification task on 2026-11-29; implementation remains pending",
+      "action": "Operator approved a separate implementation and verification task on 2026-11-29 and requested immediate implementation on 2026-12-06",
       "source": ".claude/harness-compatibility-weekly.md#codex-resume-exclude-turns-исключать-устаревшую-полную-историю-из-threadresume",
       "first_seen_at": "2026-11-29T23:35:19Z",
-      "updated_at": "2026-11-29T23:40:07Z",
+      "updated_at": "2026-12-06T16:40:30Z",
       "question_asked_at": "2026-11-29T23:37:27Z",
       "question_source": "Antigravity session dbc2fbf9-b93e-4ef5-8b91-dc7797595d5c: harness-compatibility-weekly, ask_question delivered 2026-11-29T23:37:27Z; operator approved the separate task in the same session at 2026-11-29T23:39:20Z",
-      "resolution": null,
-      "resolved_at": null
+      "resolution": "Added excludeTurns: true to thread/resume in CodexDaemonRun::initialized (crates/rota-core/src/runners/codex_session.rs) and added unit and installed ThreadResumeParams schema tests (failed on old code); verified with check-harnesses.sh and maintain.sh",
+      "resolved_at": "2026-12-06T16:40:30Z"
     },
     "GROK-PROTOCOL-MANIFEST": {
-      "status": "pending",
+      "status": "resolved",
       "summary": "grok-protocol in sources.json points to xai-org/grok-build frozen since 2026-09-29 while public Grok Build docs moved to docs.grok.com/build/",
-      "action": "Operator approved a separate manifest-update and isolated Grok Build 2.x verification task on 2026-12-01; implementation remains pending",
+      "action": "Operator approved a separate manifest-update and isolated Grok Build 2.x verification task on 2026-12-01 and requested immediate implementation on 2026-12-06",
       "source": ".claude/harness-compatibility-weekly.md#grok-protocol-manifest-перенести-публичный-источник-grok-build-на-docsgrokcom",
       "first_seen_at": "2026-12-01T21:19:09Z",
-      "updated_at": "2026-12-01T21:26:09Z",
+      "updated_at": "2026-12-06T16:40:30Z",
       "question_asked_at": "2026-12-01T21:22:49Z",
       "question_source": "Antigravity session 49dcbf00-f4a7-44e0-a102-7962e8d4d3b7: harness-compatibility-weekly, ask_question delivered 2026-12-01T21:22:49Z; operator approved the separate task in the same session at 2026-12-01T21:25:42Z",
-      "resolution": null,
-      "resolved_at": null
+      "resolution": "Updated grok-protocol and added grok-cli in sources.json, updated docs/harness-output-contract.md, refreshed baselines in progress.json (18/18 reviewed, 0 failures), and verified with test_harness_review.py, check-harnesses.sh and maintain.sh",
+      "resolved_at": "2026-12-06T16:40:30Z"
     }
   }
 }
