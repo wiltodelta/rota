@@ -43,6 +43,7 @@ impl CodexDaemonRun {
             g.loading_history = true;
             g.async_questions.hold();
             params.insert("threadId".into(), json!(thread));
+            params.insert("excludeTurns".into(), json!(true));
             "thread/resume"
         } else {
             "thread/start"

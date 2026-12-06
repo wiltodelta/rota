@@ -233,10 +233,10 @@ impl AntigravityCatalog {
         }
         let label = model.get("label")?.as_str()?;
         let adjustable = effort.get("adjustable")?.as_bool()?;
-        let tier = match model.get("effort").and_then(Value::as_str) {
-            Some(t) => t,
-            None if !adjustable => "",
-            None => return None,
+        let tier = match model.get("effort") {
+            Some(Value::String(t)) if !t.is_empty() => t.as_str(),
+            None | Some(Value::Null) if !adjustable => "",
+            _ => return None,
         };
         let available = if adjustable {
             let arr = effort.get("available")?.as_array()?;

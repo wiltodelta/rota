@@ -254,6 +254,7 @@ impl CodexItemOutput {
                     }]
                 })
                 .unwrap_or_default(),
+            Some("mcpToolCall") => Self::error_entry(item.get("error")).into_iter().collect(),
             Some("imageGeneration") => {
                 let mut res = Vec::new();
                 if let Some(p) = item.get("savedPath").and_then(Value::as_str)
@@ -278,19 +279,8 @@ impl CodexItemOutput {
                         suffix: "/image".into(),
                     });
                 }
-                if let Some(fail) = item.get("failure")
-                    && fail.is_object()
-                {
-                    let msg = fail
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .map(ToOwned::to_owned)
-                        .unwrap_or_else(|| QuestionRequest::json(fail));
-                    res.push(CodexOutputEntry {
-                        kind: TranscriptItemKind::Error,
-                        text: msg,
-                        suffix: "/error".into(),
-                    });
+                if let Some(entry) = Self::error_entry(item.get("failure")) {
+                    res.push(entry);
                 }
                 res
             }
@@ -343,6 +333,21 @@ impl CodexItemOutput {
             _ => return None,
         };
         Some(format!("Agent {label}: {status}"))
+    }
+
+    fn error_entry(value: Option<&Value>) -> Option<CodexOutputEntry> {
+        let err = value.filter(|v| v.is_object())?;
+        let text = err
+            .get("message")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| QuestionRequest::json(err));
+        Some(CodexOutputEntry {
+            kind: TranscriptItemKind::Error,
+            text,
+            suffix: "/error".into(),
+        })
     }
 
     pub fn verifications(values: Option<&Value>) -> Vec<CodexOutputEntry> {

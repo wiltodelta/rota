@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use common::{ChannelTransport, TempDir, journal, spec};
-use rota_core::runners::{AntigravityRun, GrokAcpRun, GrokRecovery};
+use rota_core::runners::{
+    AntigravityCatalog, AntigravityConfiguration, AntigravityRow, AntigravityRun, GrokAcpRun, GrokRecovery,
+    ModelOption,
+};
 use rota_core::{
     ClaudeDesktopImport, GrokCatalog, Harness, JsonRpcPeer, LaunchMode, NativeTranscript, RunControl,
     RunOutcome,
@@ -280,4 +283,94 @@ fn store_walks_do_not_follow_symlinked_directories() {
         ClaudeDesktopImport::locate(&root)
     });
     assert_eq!(located, Some(Some(tasks)), "the import walk must end");
+}
+
+#[test]
+fn antigravity_catalog_handles_orchestrator_and_xhigh_suffix() {
+    assert_eq!(
+        ModelOption::strip_effort_suffix("Gemini 4 Hydrogen (XHigh)", "xhigh"),
+        "Gemini 4 Hydrogen"
+    );
+    assert_eq!(
+        ModelOption::strip_effort_suffix("Orchestrator (Carbon)", ""),
+        "Orchestrator (Carbon)"
+    );
+    assert_eq!(
+        ModelOption::strip_effort_suffix("Fixed (Medium)", "medium"),
+        "Fixed"
+    );
+
+    let orch_rows = [AntigravityRow {
+        id: "gemini-pro-orchestrator".into(),
+        title: "Orchestrator (Carbon)".into(),
+    }];
+    let orch = AntigravityCatalog::family(
+        "gemini-pro-orchestrator",
+        &orch_rows,
+        Some(&json!({"id": "gemini-pro-orchestrator", "label": "Orchestrator (Carbon)"})),
+        Some(&json!({"adjustable": false})),
+        Some("gemini-pro-orchestrator"),
+    )
+    .expect("fixed Orchestrator without effort key must be accepted");
+    assert_eq!(orch.title, "Orchestrator (Carbon)");
+    assert!(orch.efforts.is_empty());
+    assert!(orch.is_default);
+
+    assert!(
+        AntigravityCatalog::family(
+            "gemini-pro-orchestrator",
+            &orch_rows,
+            Some(&json!({"id": "gemini-pro-orchestrator", "label": "Orchestrator (Carbon)", "effort": 42})),
+            Some(&json!({"adjustable": false})),
+            None,
+        )
+        .is_none(),
+        "non-string effort must be rejected even when not adjustable"
+    );
+    assert!(
+        AntigravityCatalog::family(
+            "gemini-pro-orchestrator",
+            &orch_rows,
+            Some(&json!({"id": "gemini-pro-orchestrator", "label": "Orchestrator (Carbon)", "effort": ""})),
+            Some(&json!({"adjustable": false})),
+            None,
+        )
+        .is_none(),
+        "empty string effort must be rejected"
+    );
+    assert!(
+        AntigravityCatalog::family(
+            "gemini-4-hydrogen",
+            &[AntigravityRow {
+                id: "gemini-4-hydrogen-xhigh".into(),
+                title: "Gemini 4 Hydrogen (XHigh)".into(),
+            }],
+            Some(&json!({"id": "gemini-4-hydrogen-xhigh", "label": "Gemini 4 Hydrogen (XHigh)"})),
+            Some(&json!({"adjustable": true, "available": ["low", "xhigh"]})),
+            None,
+        )
+        .is_none(),
+        "adjustable model without effort must be rejected"
+    );
+
+    let dir = TempDir::new("rota-agy-cfg");
+    let fixture_src =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures/antigravity-catalog.sh");
+    let fixture = dir.path().join("agy-catalog.sh");
+    std::fs::copy(&fixture_src, &fixture).expect("copy fixture");
+    std::fs::set_permissions(&fixture, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let (models, complete) = AntigravityCatalog::read_result(fixture.to_str().unwrap());
+    assert!(complete, "synthetic antigravity-catalog.sh must complete");
+    let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, vec!["model-a", "fixed", "orchestrator-carbon"]);
+    assert_eq!(models[0].efforts, vec!["low", "high", "xhigh"]);
+    assert_eq!(models[2].title, "Orchestrator (Carbon)");
+    assert!(models[2].efforts.is_empty());
+
+    let mut s = spec(dir.path(), &fixture, LaunchMode::AntigravityStream);
+    s.model = Some("model-a".into());
+    s.effort = Some("xhigh".into());
+    let cfg = AntigravityConfiguration::read(&s).expect("read xhigh config");
+    assert_eq!(cfg.model_title.as_deref(), Some("Model A"));
+    assert_eq!(cfg.effort.as_deref(), Some("xhigh"));
 }

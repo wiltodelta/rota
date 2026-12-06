@@ -109,10 +109,7 @@ fn installed_codex_interaction_schema_matches_adapters() {
     );
     assert_eq!(status, 0, "{output}");
 
-    let server_req: Value = serde_json::from_slice(
-        &fs::read(schema.join("ServerRequest.json")).expect("read ServerRequest.json"),
-    )
-    .expect("parse ServerRequest.json");
+    let server_req = read_schema(&schema, "ServerRequest.json");
     let variants = server_req["oneOf"].as_array().expect("ServerRequest.oneOf");
     let mut checked = Vec::new();
     for variant in variants {
@@ -137,16 +134,19 @@ fn installed_codex_interaction_schema_matches_adapters() {
         !checked.is_empty(),
         "The schema walk must reach interaction requests"
     );
-    check_dynamic_output_blocks_remain_visible(&schema);
+    let thread_items = read_schema(&schema, "v2/ThreadItemsListResponse.json");
+    check_dynamic_output_blocks_remain_visible(&thread_items);
+    check_mcp_tool_call_error_schema_remains_visible(&thread_items);
+    check_thread_resume_exclude_turns_schema(&schema);
     check_model_verification_schema_remains_visible(&schema);
 }
 
-fn check_dynamic_output_blocks_remain_visible(schema: &Path) {
-    let root: Value = serde_json::from_slice(
-        &fs::read(schema.join("v2/ThreadItemsListResponse.json"))
-            .expect("read v2/ThreadItemsListResponse.json"),
-    )
-    .expect("parse ThreadItemsListResponse.json");
+fn read_schema(schema: &Path, rel: &str) -> Value {
+    serde_json::from_slice(&fs::read(schema.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}")))
+        .unwrap_or_else(|e| panic!("parse {rel}: {e}"))
+}
+
+fn check_dynamic_output_blocks_remain_visible(root: &Value) {
     let variants = root
         .pointer("/definitions/DynamicToolCallOutputContentItem/oneOf")
         .and_then(Value::as_array)
@@ -183,12 +183,42 @@ fn check_dynamic_output_blocks_remain_visible(schema: &Path) {
     }
 }
 
+fn check_mcp_tool_call_error_schema_remains_visible(root: &Value) {
+    let err_props = root
+        .pointer("/definitions/McpToolCallError/properties")
+        .and_then(Value::as_object)
+        .expect("McpToolCallError.properties");
+    assert!(
+        err_props.contains_key("message"),
+        "McpToolCallError.message missing"
+    );
+    let entries = CodexItemOutput::entries(&json!({
+        "type": "mcpToolCall",
+        "id": "mcp-1",
+        "result": null,
+        "error": {"message": "Synthetic MCP failure"},
+    }));
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, TranscriptItemKind::Error);
+    assert_eq!(entries[0].text, "Synthetic MCP failure");
+    assert_eq!(entries[0].suffix, "/error");
+}
+
+fn check_thread_resume_exclude_turns_schema(schema: &Path) {
+    let root = read_schema(schema, "v2/ThreadResumeParams.json");
+    let field = root
+        .pointer("/properties/excludeTurns")
+        .expect("ThreadResumeParams.excludeTurns missing");
+    let has_bool = field.get("type").is_some_and(|t| {
+        t.as_str() == Some("boolean")
+            || t.as_array()
+                .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("boolean")))
+    });
+    assert!(has_bool, "excludeTurns must accept boolean: {field}");
+}
+
 fn check_model_verification_schema_remains_visible(schema: &Path) {
-    let root: Value = serde_json::from_slice(
-        &fs::read(schema.join("v2/ModelVerificationNotification.json"))
-            .expect("read v2/ModelVerificationNotification.json"),
-    )
-    .expect("parse ModelVerificationNotification.json");
+    let root = read_schema(schema, "v2/ModelVerificationNotification.json");
     let required: HashSet<&str> = root["required"]
         .as_array()
         .expect("required")

@@ -406,3 +406,62 @@ fn the_timeout_timer_ends_when_the_run_finishes() {
     );
     assert!(timer.join().unwrap(), "the wait reports the finished run");
 }
+
+#[test]
+fn resuming_a_thread_passes_exclude_turns_including_after_unarchive() {
+    within(Duration::from_secs(5), || {
+        let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let seen_c = Arc::clone(&seen);
+        let h = harness(Some("t1"), move |method, params| match method {
+            "thread/unarchive" => Some(Ok(json!({}))),
+            "thread/resume" => {
+                let mut g = seen_c.lock().unwrap();
+                g.push(params.clone());
+                if g.len() == 1 {
+                    Some(Err("session t1 is archived. Unarchive it first.".into()))
+                } else {
+                    Some(Ok(
+                        json!({"thread": {"id": "t1", "status": {"type": "idle"}, "turns": []}}),
+                    ))
+                }
+            }
+            "thread/turns/list" => Some(Ok(json!({"data": []}))),
+            _ => None,
+        });
+        h.attach(None);
+        let calls = seen.lock().unwrap();
+        assert_eq!(calls.len(), 2, "resume is sent before and after unarchive");
+        for call in calls.iter() {
+            assert_eq!(call.get("excludeTurns"), Some(&json!(true)));
+        }
+        assert!(h.transport.saw("thread/turns/list"));
+    });
+}
+
+#[test]
+fn mcp_tool_call_error_is_preserved_in_codex_item_output() {
+    use crate::runners::CodexItemOutput;
+    use crate::transcript::TranscriptItemKind;
+
+    let failed = CodexItemOutput::entries(&json!({
+        "type": "mcpToolCall",
+        "id": "m1",
+        "result": null,
+        "error": {"message": "Tool execution denied"}
+    }));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].kind, TranscriptItemKind::Error);
+    assert_eq!(failed[0].text, "Tool execution denied");
+    assert_eq!(failed[0].suffix, "/error");
+
+    let both = CodexItemOutput::entries(&json!({
+        "type": "mcpToolCall",
+        "id": "m2",
+        "result": {"content": [{"type": "text", "text": "partial"}]},
+        "error": {"code": 500}
+    }));
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0].kind, TranscriptItemKind::Output);
+    assert_eq!(both[1].kind, TranscriptItemKind::Error);
+    assert!(both[1].text.contains("500"));
+}

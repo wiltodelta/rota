@@ -46,13 +46,18 @@ impl ModelOption {
         if effort.is_empty() {
             return label.to_string();
         }
-        let mut chars = effort.chars();
-        let cap = match chars.next() {
-            Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str().to_ascii_lowercase()),
-            None => String::new(),
-        };
-        let suffix = format!(" ({cap})");
-        label.strip_suffix(&suffix).unwrap_or(label).to_string()
+        if let Some(inner) = label.strip_suffix(')')
+            && inner.len() >= effort.len()
+        {
+            let split = inner.len() - effort.len();
+            if inner.is_char_boundary(split)
+                && inner[split..].eq_ignore_ascii_case(effort)
+                && let Some(stem) = inner[..split].strip_suffix(" (")
+            {
+                return stem.to_string();
+            }
+        }
+        label.to_string()
     }
 
     pub fn matches(&self, value: Option<&str>) -> bool {
