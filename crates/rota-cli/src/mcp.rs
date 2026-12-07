@@ -70,7 +70,7 @@ where
                             "protocolVersion": proto,
                             "capabilities": {"tools": {}},
                             "serverInfo": {"name": "rota", "version": self.version},
-                            "instructions": "Rota is a Mac app that runs routines (prompts or shell commands) on a cron schedule on Claude Code, Codex, Grok Build, Antigravity or zsh. Use these tools to schedule, change, run and read them.",
+                            "instructions": "Rota is a Mac app that runs routines (prompts or shell commands) on a cron schedule on Claude Code, Codex, Grok Build, Antigravity, Pi or zsh. Use these tools to schedule, change, run and read them.",
                         }),
                     );
                 }

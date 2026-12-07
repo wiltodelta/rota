@@ -185,7 +185,7 @@ impl AgentAccess {
                 command.into(),
                 "mcp".into(),
             ],
-            Harness::Codex => vec![
+            Harness::Codex | Harness::Pi => vec![
                 "mcp".into(),
                 "add".into(),
                 Self::SERVER_NAME.into(),
@@ -223,7 +223,7 @@ impl AgentAccess {
                 "user".into(),
                 Self::SERVER_NAME.into(),
             ],
-            Harness::Codex | Harness::Antigravity => {
+            Harness::Codex | Harness::Antigravity | Harness::Pi => {
                 vec!["mcp".into(), "remove".into(), Self::SERVER_NAME.into()]
             }
             Harness::Shell => Vec::new(),
@@ -259,6 +259,20 @@ impl AgentAccess {
                     &empty,
                 );
                 st == 0 && Self::lists(Self::SERVER_NAME, &out)
+            }
+            Harness::Pi => {
+                // `pi mcp list` exits 1 when any configured server fails to connect.
+                let args = vec!["mcp".into(), "list".into(), "--json".into()];
+                let (_, out) = ProcessLauncher::capture(
+                    executable,
+                    &args,
+                    &tmp,
+                    Some(Duration::from_secs(20)),
+                    false,
+                    true,
+                    &empty,
+                );
+                Self::lists(Self::SERVER_NAME, &out)
             }
             Harness::Antigravity => {
                 let args = vec!["mcp".into(), "list".into()];

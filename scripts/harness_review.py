@@ -179,7 +179,7 @@ def collect(state, output, catalog=None, contracts_ok=False):
             result["comparison"] = comparison(state["sources"].get(key, {}), result)
             results[key] = result
     catalogs = json.loads(catalog.read_text()) if catalog and contracts_ok else {}
-    for harness in ["claude", "codex", "grok", "antigravity"]:
+    for harness in ["claude", "codex", "grok", "antigravity", "pi"]:
         key = "installed-" + harness
         value = catalogs.get(harness)
         if value and value.get("models") and isinstance(value.get("version"), str):

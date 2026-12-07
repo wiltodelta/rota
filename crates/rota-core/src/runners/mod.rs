@@ -25,6 +25,10 @@ pub mod grok_recovery;
 pub mod launcher;
 pub mod native_transcript;
 mod native_transcript_events;
+pub mod pi;
+mod pi_catalog;
+mod pi_session;
+mod pi_stream;
 pub mod screen;
 mod serial_worker;
 pub mod stream_json;
@@ -61,6 +65,7 @@ pub use discovery::{
 pub use grok::{GrokAcpRun, GrokActivity, GrokRecovery, GrokToolOutput};
 pub(crate) use launcher::is_executable_file;
 pub use launcher::{AgentLauncher, ProcessLauncher};
+pub use pi::{PiCatalog, PiEvent, PiRpcRun, PiSession, PiStream};
 pub use screen::ScreenRun;
 pub(crate) use serial_worker::SerialWorker;
 pub use streams::{CommandCapture, DurableStream, SessionBridge, SubagentStatus};

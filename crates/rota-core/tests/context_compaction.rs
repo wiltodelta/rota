@@ -195,3 +195,35 @@ fn a_summary_saved_by_an_older_version_is_shown_as_a_service_event() {
     let typed = TranscriptItem::new(0, TranscriptItemKind::User, "Please compact the context");
     assert_eq!(typed.presented().kind, TranscriptItemKind::User);
 }
+
+#[test]
+fn pi_notes_live_compactions_and_its_session_summary() {
+    use rota_core::runners::{PiEvent, PiStream};
+    let mut stream = PiStream::default();
+    let mut notes = |line: Value| -> Vec<String> {
+        stream
+            .events(line.to_string().as_bytes())
+            .into_iter()
+            .filter_map(|e| match e {
+                PiEvent::Item {
+                    kind: TranscriptItemKind::Status,
+                    text,
+                    ..
+                } => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(notes(json!({"type": "compaction_start", "reason": "threshold"})).is_empty());
+    assert_eq!(
+        notes(json!({"type": "compaction_end", "result": {"summary": "s"}, "aborted": false})),
+        [TranscriptService::COMPACTED]
+    );
+    assert_eq!(
+        notes(json!({"type": "compaction_end", "aborted": false, "errorMessage": "x"})),
+        [TranscriptService::COMPACTION_FAILED]
+    );
+    assert!(notes(json!({"type": "compaction_end", "aborted": true})).is_empty());
+    let entry = json!({"type": "message", "message": {"role": "compactionSummary", "summary": "s", "tokensBefore": 9}});
+    assert_note(&native(Harness::Pi, &entry), TranscriptService::COMPACTED);
+}

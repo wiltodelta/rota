@@ -42,5 +42,10 @@ view became white on its light halo in a selected row.
   [Google Antigravity's press assets](https://antigravity.google/press),
   [`antigravity-icon__one-color.svg`](https://antigravity.google/assets/image/brand/antigravity-icon__one-color.svg),
   with its path and viewport unchanged.
+- `harness-pi`: the pi logo's 4x4 pixel grid from the installed package's
+  `dist/modes/interactive/components/pi-logo.js` (`piLogoLines`), drawn as one
+  monochrome path with a 0.4-unit margin around the 4-unit grid, so the solid
+  blocks match the other logos' optical size; the coral, blue and yellow brand
+  colors are dropped for the template rendering.
 
 Shell uses the system `apple.terminal` symbol.

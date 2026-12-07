@@ -104,7 +104,8 @@ Do not restart a shared daemon or leader while other clients use it.
   For Claude, never use an unknown positional word as a subcommand: it becomes
   a prompt. Generate Codex app-server schemas. Read Grok's installed agent guide
   and probe its live ACP stream; archive method names are different. Check
-  Antigravity's native stream and archives together.
+  Antigravity's native stream and archives together. For Pi, read the installed
+  package's `docs/rpc*.md` and `docs/json.md` and probe `pi --mode rpc`.
 - Compare request parameters, reply shapes, notifications, native statuses,
   model/effort options, question handling and attachment encodings. Preserve
   structured failure codes needed to distinguish missing sessions from an
@@ -119,6 +120,23 @@ Do not restart a shared daemon or leader while other clients use it.
   documentation together. Keep operational versions in command output and run
   metadata rather than maintaining a version table in prose.
 
+## Adding a harness
+
+Besides its runner, a new harness touches lists that nothing derives:
+
+- `Harness` and `LaunchMode` in Rust (`model/harness.rs`) and their Swift
+  mirrors (`Harness.swift`, `HarnessCapabilities.swift`), with a decoding test
+  in `Tests/HarnessCodingTests.swift`.
+- The launcher, model catalog, native transcript locator and decoder, service
+  probe (`scheduler/resilience.rs`) and MCP registration (`runners/discovery.rs`).
+- The harness names in `rota-cli` usage and MCP instructions and in
+  `control/tool_catalog.rs`.
+- The unavailable-executable lists in `scripts/ui-check.sh` and
+  `scripts/capture-screenshots.sh`, so UI runs never start the real agent, and
+  `scripts/harness_review.py`.
+- A `HarnessLogos.xcassets` template image with its source in
+  `docs/harness-logos.md`, and the weekly review's `sources.json`.
+
 ## Live-test cleanup
 
 Tests use synthetic `rota-live-*` working directories and print native session
@@ -128,8 +146,9 @@ store. Shared-daemon sessions use `app-server proxy` with the WebSocket transpor
 implemented by `WebSocketTransport`; a separate stdio server cannot release the
 daemon's writers. A recently stopped writer may need time to release its thread before
 retrying deletion. Remove exact synthetic Grok session folders, exact Claude
-transcripts and their owned subagent directories, and exact Antigravity brain
-folders. A trusted workspace can contain unrelated Claude sessions: never delete
+transcripts and their owned subagent directories, exact Antigravity brain
+folders, and exact Pi session folders named after the synthetic working
+directory under `~/.pi/agent/sessions`. A trusted workspace can contain unrelated Claude sessions: never delete
 its entire project directory.
 
 Stop only isolated leaders/daemons started by the test after their clients have

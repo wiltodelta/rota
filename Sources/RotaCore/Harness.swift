@@ -12,6 +12,8 @@ public enum LaunchMode: Codable, Equatable, Sendable {
     case grokACP
     /// Antigravity stream-json on stdin and stdout.
     case antigravityStream
+    /// `pi --mode rpc` with JSONL commands on stdin and events on stdout; Rota steers it with `prompt`.
+    case piRPC
     /// A detached `screen` session the user attaches to with `screen -r`.
     case screen
     /// A native CLI continuation whose persisted transcript Rota follows.
@@ -29,6 +31,7 @@ public enum Harness: String, CaseIterable, Codable, Identifiable, Sendable {
     case codex
     case grok
     case antigravity
+    case pi
     case shell
 
     public var id: String { rawValue }
@@ -45,6 +48,7 @@ public enum Harness: String, CaseIterable, Codable, Identifiable, Sendable {
         case .codex: return "Codex"
         case .grok: return "Grok Build"
         case .antigravity: return "Antigravity"
+        case .pi: return "Pi"
         case .shell: return "Shell"
         }
     }
@@ -55,7 +59,7 @@ public enum Harness: String, CaseIterable, Codable, Identifiable, Sendable {
     public func defaultExecutable(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
         switch self {
         case .claude, .grok, .antigravity: return home.appendingPathComponent(".local/bin/\(commandName)").path
-        case .codex: return "/opt/homebrew/bin/\(commandName)"
+        case .codex, .pi: return "/opt/homebrew/bin/\(commandName)"
         case .shell: return "/bin/\(commandName)"
         }
     }
@@ -66,6 +70,7 @@ public enum Harness: String, CaseIterable, Codable, Identifiable, Sendable {
         case .codex: return .codexDaemon
         case .grok: return .grokACP
         case .antigravity: return .antigravityStream
+        case .pi: return .piRPC
         case .shell: return .screen
         }
     }
@@ -80,8 +85,10 @@ public enum Harness: String, CaseIterable, Codable, Identifiable, Sendable {
         case (.codex, false): return (nil, ["resume", session])
         case (.grok, false): return (nil, ["--resume", session])
         case (.antigravity, false): return (nil, ["--conversation", session])
+        case (.pi, false): return (nil, ["--session", session])
         case (.shell, true): return ("/usr/bin/screen", ["-r", session])
-        case (.claude, true), (.codex, true), (.grok, true), (.antigravity, true), (.shell, false): return nil
+        case (.claude, true), (.codex, true), (.grok, true), (.antigravity, true), (.pi, true), (.shell, false):
+            return nil
         }
     }
 

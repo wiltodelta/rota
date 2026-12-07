@@ -4,7 +4,7 @@
 
 ## Features
 
-- **One scheduler for every harness.** Pick Claude Code, Codex, Grok Build, Antigravity or
+- **One scheduler for every harness.** Pick Claude Code, Codex, Grok Build, Antigravity, Pi or
   Shell per routine and switch at any time, with the model and reasoning
   effort to run on: Rota lists the models each agent's CLI offers. Run once at a
   chosen date and time, repeat a limited number of times, or keep a recurring
@@ -66,10 +66,18 @@
     only the tiers its CLI reports for that model. Fixed-effort models disable
     the effort picker. Antigravity's questionnaire is
     answered as a later message.
+  - Pi runs as `pi --mode rpc`. A message joins the current turn (Pi's steering
+    queue) and is delivered before its next model call. Models are listed as
+    `provider/model` from the providers Pi has credentials for, and the effort
+    picker offers the thinking levels Pi supports for that model. Dialogs from
+    Pi extensions (choices, confirmations, text input) appear as questions.
+    Afterwards the session continues with `--session` in the folder it started
+    in. Pi ends a turn when Rota quits, so a session cut off that way is
+    recorded as interrupted, not continued in the background.
   - Shell commands run in a detached `screen` session; **Open in Terminal**
     attaches with `screen -r`, where you can type into the command or stop it.
     Once the command ends, the field asks an agent about the run: pick Claude
-    Code, Codex, Grok Build or Antigravity beside Send (or from Session > Ask
+    Code, Codex, Grok Build, Antigravity or Pi beside Send (or from Session > Ask
     Agent About Run), and your message starts that agent's session in the
     routine's folder. The chat shows your message; the command, its result and
     the end of its output go along as an attached `run-context.md`. Rota opens
@@ -85,7 +93,7 @@
   can continue while another session of the same routine runs. **Stop** in a
   session stops that session; the routine-level Stop action stops all its sessions.
   Scheduled slots still skip while the routine has an active session; **Run Now** is unavailable.
-  Finished Claude Code, Codex, Grok Build and Antigravity
+  Finished Claude Code, Codex, Grok Build, Antigravity and Pi
   sessions also open in their own CLI with **Continue in Terminal**. Rota follows
   that continuation: new messages and tool calls appear in the same chat and
   session preview, with **Working in Terminal** or **Waiting in Terminal** as
@@ -123,7 +131,7 @@
   (orange for a skipped slot), then each day's slots in order. A schedule that runs more than six times a day collapses into one
   row. Finished runs stay in Sessions; the Schedule adds only what Sessions
   hides, slots that were skipped. Click any entry to open its routine.
-- **Agents manage routines.** A Claude Code, Codex, Grok Build or Antigravity session can
+- **Agents manage routines.** A Claude Code, Codex, Grok Build, Antigravity or Pi session can
   schedule a routine ("run this every weekday at 9"), change, run, pause or
   delete one, inspect the schedule calendar, and read or message its sessions, through Rota's MCP server.
   Turn it on per agent in Settings > Routines from agents. A routine an agent
@@ -135,8 +143,8 @@
   shipped with the installed app; the shared catalog and coverage tests keep
   the two interfaces aligned as the control API grows. MCP is optional when an
   agent can use the CLI.
-- **Answer agents in Rota.** Native questions from Claude Code, Codex and
-  Grok Build appear in the session with their options or input fields. The
+- **Answer agents in Rota.** Native questions from Claude Code, Codex,
+  Grok Build and Pi extensions appear in the session with their options or input fields. The
   session stays marked as needing your reply until you send an answer or
   explicitly decline/cancel the request. Multiple selections, private input,
   plan approvals and standard MCP forms/URL requests use the same flow.
@@ -339,7 +347,8 @@
 Routine tools retain their unattended execution policy (`bypassPermissions`
 for Claude Code, `approvalPolicy: never` with `danger-full-access` for the Codex
 daemon, `--always-approve` for Grok Build, and `--dangerously-skip-permissions`
-for Antigravity). Rota does not grant or revoke Antigravity permissions;
+for Antigravity; Pi never asks before a tool call, and in its RPC mode loads a
+folder's `.pi` resources only where you trusted that folder in Pi). Rota does not grant or revoke Antigravity permissions;
 permission requests surfaced from its archive offer only cancel/decline messages.
 Native questions, explicit plan confirmations and MCP requests that reach Rota wait for your explicit answer,
 in the app or through its CLI/MCP question tools.

@@ -198,7 +198,12 @@ impl ClaudeTranscript {
     }
 
     pub fn user_text(entry: &Value) -> Option<String> {
-        let content = entry.get("message")?.get("content")?;
+        Self::content_text(entry.get("message")?.get("content")?)
+    }
+
+    /// A message's `content` as plain text: the string itself, or its `text` blocks joined by
+    /// newlines (`None` when it has none).
+    pub fn content_text(content: &Value) -> Option<String> {
         if let Some(s) = content.as_str() {
             return Some(s.to_string());
         }

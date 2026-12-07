@@ -1286,7 +1286,7 @@ AGENT
 # Every agent unavailable except Antigravity at the given path.
 only_antigravity() {
     defaults write "$DOMAIN" executables -dict claude /unavailable/claude codex /unavailable/codex \
-        grok /unavailable/grok antigravity "$1"
+        grok /unavailable/grok antigravity "$1" pi /unavailable/pi
 }
 
 # A finished Shell session's field asks an agent about the run: the picker, the message,
@@ -1509,7 +1509,7 @@ fi
 if [[ "$LIVE" == --harnesses-only ]]; then
     # No installed agents are needed to render this protocol-neutral presentation contract.
     defaults write "$DOMAIN" executables -dict claude /unavailable/claude codex /unavailable/codex \
-        grok /unavailable/grok antigravity /unavailable/agy
+        grok /unavailable/grok antigravity /unavailable/agy pi /unavailable/pi
     python3 - "$SUPPORT" "$WORK/project" <<'PYTHON'
 from datetime import datetime, timedelta, timezone
 import json

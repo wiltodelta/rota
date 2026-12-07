@@ -220,6 +220,7 @@ fn live_agent_sessions_preserve_tool_output_separately_from_answer() {
     check_tool_output(Harness::Codex, None, None);
     check_tool_output(Harness::Grok, None, None);
     check_tool_output(Harness::Antigravity, None, None);
+    check_tool_output(Harness::Pi, None, None);
 }
 
 #[test]
@@ -250,6 +251,34 @@ fn live_codex_takes_message_mid_turn() {
     let lower = res.log_text.to_ascii_lowercase();
     assert!(
         lower.contains("purple otter\n") || lower.ends_with("purple otter"),
+        "{}",
+        res.log_text
+    );
+}
+
+#[test]
+#[ignore]
+fn live_pi_takes_message_mid_turn() {
+    if !live_enabled() {
+        return;
+    }
+    let dir = TempDir::new("rota-live-pi-steer");
+    let steerable = "Run the shell command `sleep 12; echo first`. When it is done, reply with exactly \
+                     the phrase a later user message gives you, or with the word done if there is none.";
+    let res = run_live(
+        dir.path(),
+        Harness::Pi,
+        steerable,
+        Some("Reply with exactly: purple otter"),
+        None,
+        None,
+        None,
+    );
+    assert_eq!(res.outcome, RunOutcome::Succeeded, "{}", res.log_text);
+    assert!(res.session.is_some());
+    let lower = res.log_text.to_ascii_lowercase();
+    assert!(
+        lower.contains("purple otter\n") || lower.trim_end().ends_with("purple otter"),
         "{}",
         res.log_text
     );

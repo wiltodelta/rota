@@ -66,7 +66,7 @@ impl ServiceProbe {
             Harness::Claude => Some("https://api.anthropic.com"),
             Harness::Codex => Some("https://api.openai.com"),
             Harness::Grok => Some("https://api.x.ai"),
-            Harness::Antigravity | Harness::Shell => None,
+            Harness::Antigravity | Harness::Pi | Harness::Shell => None,
         }
     }
 
@@ -233,7 +233,7 @@ impl Scheduler {
         match record.harness {
             Harness::Claude => self.check_session_alive(&ClaudeInteractiveRun::screen_name(session)),
             Harness::Shell => self.check_session_alive(session),
-            Harness::Codex | Harness::Grok | Harness::Antigravity => false,
+            Harness::Codex | Harness::Grok | Harness::Antigravity | Harness::Pi => false,
         }
     }
 

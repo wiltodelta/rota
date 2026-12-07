@@ -19,6 +19,10 @@ The suite first runs `uv run macaudit.py scope`, so the guest also needs `uv` on
 transferring files: a `lume stop` can drop writes not yet synced to disk. A
 fresh Cua guest can raise a "Cua Spacesd" screen-recording prompt over Rota
 mid-run (`Rota did not become active`); allow it in the guest and rerun.
+`cua do key enter` against the selected guest accepts it (Allow is the default
+button); `cua do click` refuses a point over another app's window. Until then,
+guest `screencapture` through `cua sb exec` waits on that permission, so take
+smoke captures with `cua sb screenshot`.
 `--host` is reserved for explicitly agreed host diagnostics.
 Guest execution suppresses the keyboard and mouse notice.
 

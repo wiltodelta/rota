@@ -103,7 +103,7 @@ for appearance in light dark; do
     defaults delete "$DOMAIN" >/dev/null 2>&1 || true
     # Do not let launch-time model discovery initialize the real agent backends.
     defaults write "$DOMAIN" executables -dict claude "$WORK/no-agent" codex "$WORK/no-agent" \
-        grok "$WORK/no-agent" antigravity "$WORK/no-agent"
+        grok "$WORK/no-agent" antigravity "$WORK/no-agent" pi "$WORK/no-agent"
     python3 scripts/screenshot-fixtures.py "$WORK/data"
     uv run "$AUDIT" preflight --require-unlocked >/dev/null
     uv run "$AUDIT" notice run -- open --env "ROTA_DATA_DIR=$WORK/data" \

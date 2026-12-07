@@ -89,6 +89,7 @@ impl ModelCatalog {
             Harness::Codex => Self::codex_models(executable, Duration::from_secs(10)),
             Harness::Grok => Self::grok_models(executable),
             Harness::Antigravity => AntigravityCatalog::read(executable),
+            Harness::Pi => super::PiCatalog::read(executable, Duration::from_secs(15)),
             Harness::Shell => Vec::new(),
         }
     }

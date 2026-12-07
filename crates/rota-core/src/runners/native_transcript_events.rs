@@ -15,6 +15,7 @@ impl NativeTranscript {
             Harness::Codex => Self::codex(&entry),
             Harness::Grok => Self::grok(&entry),
             Harness::Antigravity => AntigravityTranscript::events(&entry),
+            Harness::Pi => super::PiSession::events(&entry),
             Harness::Shell => Vec::new(),
         })
     }

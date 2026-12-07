@@ -14,8 +14,8 @@ use crate::model::LaunchMode;
 use crate::runners::streams::make_pipe;
 use crate::runners::{
     AntigravityRun, ClaudeInteractiveRun, ClaudeStreamRun, CodexDaemonRun, CommandCapture,
-    ExecutableDiscovery, GrokAcpRun, LaunchError, LaunchSpec, RoutineLaunching, RunControl, RunEvents,
-    ScreenRun, TerminalRun,
+    ExecutableDiscovery, GrokAcpRun, LaunchError, LaunchSpec, PiRpcRun, RoutineLaunching, RunControl,
+    RunEvents, ScreenRun, TerminalRun,
 };
 use crate::storage::SessionImageStore;
 use crate::transcript::{RunJournal, TranscriptItemKind, TranscriptJournal, TranscriptReader};
@@ -222,6 +222,7 @@ impl RoutineLaunching for ProcessLauncher {
             LaunchMode::CodexDaemon => Ok(CodexDaemonRun::start(spec, journal)),
             LaunchMode::GrokAcp => Ok(GrokAcpRun::start(spec, journal, None)),
             LaunchMode::AntigravityStream => AntigravityRun::start(spec, journal),
+            LaunchMode::PiRpc => Ok(PiRpcRun::start(spec, journal)),
             LaunchMode::Screen => ScreenRun::start(spec, journal),
             LaunchMode::Terminal(harness) => TerminalRun::start(spec, harness, journal),
         }

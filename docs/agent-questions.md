@@ -18,7 +18,8 @@ resume, receipt validation and delivery failure with synthetic peers.
 ## Protocol inventory
 
 The inventory follows installed Claude hook/control requests, Codex's experimental
-JSON schema and Grok's installed guide and native ACP requests. Installed versions
+JSON schema, Grok's installed guide and native ACP requests, and Pi's RPC
+extension UI reference. Installed versions
 are emitted by `scripts/check-harnesses.sh` and saved with runs. Recheck those
 producers when upgrading a runner; fixtures are examples, not the schema.
 Grok's live `initialize` response advertises capabilities and hook metadata but
@@ -44,6 +45,7 @@ not a claim to recognize every future vendor extension.
 | Grok | `session/request_permission` | Offered ACP option id or cancellation | Current runner retains automatic execution permissions |
 | Antigravity | Native archive `ask_question` call; stream step is `unknown` | Explicit user message continuing the same conversation | Durable until explicit answer/cancel/decline |
 | Antigravity | Archived `ask_permission`, `ask_custom_permission`, unsupported questionnaire | Cancel/decline instruction only; no native grant/revocation | Durable message question |
+| Pi | RPC `extension_ui_request` with `select`, `confirm`, `input` or `editor` from an extension | `extension_ui_response` with the `value`, `confirmed` or `cancelled` | Pending dialog; withdrawn when Pi resolves a timed dialog itself |
 
 Ordinary execution policies remain configured by the runners. A native question,
 plan decision or elicitation is a separate interaction, not permission to execute.

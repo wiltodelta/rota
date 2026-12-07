@@ -10,6 +10,8 @@ flowchart LR
     Launcher -->|Antigravity| AgyRun[AntigravityRun: stream-json over stdio]
     AgyRun --> Finish
     Launcher -->|Grok| GrokRun[GrokACPRun: ACP over stdio through the shared leader]
+    Launcher -->|Pi| PiRun[PiRpcRun: pi --mode rpc, JSONL commands and events over stdio]
+    PiRun --> Finish
     Launcher -->|Shell| ScreenRun[ScreenRun: detached screen, tee to the log, exit file]
     CodexRun --> Finish[RunEvents.finished]
     GrokRun --> Finish
@@ -1614,6 +1616,78 @@ effort. The layout gate passed, and both finished-session captures were
 visually inspected. The disposable development app was closed and its complete
 preferences restored after the check.
 
+## Pi CLI
+
+`Harness::Pi` discovers the `pi` executable, an npm global install (normally
+`/opt/homebrew/bin/pi`). `PiRpcRun` starts `pi --mode rpc` through the login
+shell with the routine's environment, adding `--model <provider/id>`,
+`--thinking <level>` and `--session <id>` when set. Pi resumes a session only
+from the folder it was created in, so a continuation runs in the `cwd` its
+session header records (`PiSession::directory`), falling back to the routine's
+folder. Commands go to stdin as JSONL; stdout carries `response` records,
+session events and `extension_ui_request` records (`LineTransport` splits on LF
+only, as Pi's framing requires). Rota sends `get_state` first, which reports the
+session ID, model and thinking level, then the routine's `prompt`.
+
+Every prompt, the routine's own and later messages, is a `prompt` command with
+`streamingBehavior: "steer"`: while Pi works, the message joins its steering
+queue and reaches the model before its next call; when Pi is idle, it starts a
+turn. Image attachments go as `images` blocks (`HarnessInput::blocks`). A turn
+is done at `agent_settled`, not `agent_end`, because retries, compaction and
+queued messages can follow `agent_end`. Once Pi has settled and every prompt
+has its response, Rota closes stdin and Pi exits; its exit finishes the run with
+the outcome the events reported: the last assistant `stopReason` `error`
+fails, `aborted` or an aborted settle is interrupted, anything else succeeds.
+A process that exits without settling fails with its exit status and stderr
+tail, or is interrupted when it exited cleanly. Stop and the routine time limit
+send `abort`; Pi answers once idle and Rota closes stdin, terminating the
+process if it has not confirmed within 15 s.
+
+`PiStream` maps `text_delta`/`thinking_delta` to streamed agent and reasoning
+items named `pi/<message timestamp>/<content index>`, reconciled against the
+authoritative `text_end`/`thinking_end` content. Completed assistant messages
+supply the model configuration (`provider/model` and `thinkingLevel`), tool
+calls (`ToolStep::format_call`) and `errorMessage`; `tool_execution_end`
+supplies tool output or error content through the shared `ToolOutput` adapter.
+`compaction_end` gives the shared compaction note, `auto_retry_start` a retry
+status and a failed `auto_retry_end` its final error. Extension dialogs
+(`select`, `confirm`, `input`, `editor`) become hosted questions whose answer is
+the matching `extension_ui_response`; a dialog with a `timeout` is withdrawn when
+Pi resolves it itself. `notify` records a status or error note; status and
+widget updates are ignored.
+
+Closing stdin ends a Pi RPC process and aborts its turn (probed with pi 1.8.0
+on 2026-12-07), so Pi has no durable spool: a run lives as long as Rota's pipe.
+After a Rota restart, adoption reads the native session file
+(`~/.pi/agent/sessions/--<cwd>--/<time>_<id>.jsonl`) and settles the run from
+its last message. Terminal continuation (`pi --session <id>`) follows the same
+file through `NativeTranscript`. A session directory changed with
+`PI_CODING_AGENT_DIR` or Pi's `sessionDir` setting is not searched.
+
+`PiCatalog` reads `get_available_models` and `get_state` from a throwaway
+`pi --mode rpc --no-session --offline` process. Model IDs are `provider/id`;
+a duplicated display name gains its provider. Effort choices follow Pi's
+`getSupportedThinkingLevels`: none for a non-reasoning model, otherwise the
+levels whose `thinkingLevelMap` entry is not `null`, with `xhigh` and `max` only
+where mapped. Pi clamps an unsupported level and reports the applied one.
+An unknown `--model` exits 1 with Pi's error before any turn.
+
+Rota's MCP server is added with `pi mcp add rota -- <rota> mcp` and removed with
+`pi mcp remove rota`. `pi mcp list --json` exits 1 when any configured server
+fails, so registration is read from its JSON alone. Pi passes its environment to
+tools and MCP servers, so session identity is inherited. Pi does not ask before
+tool calls; RPC mode loads a folder's protected `.pi` resources only under a
+saved trust decision. No public inference health endpoint is verified, so the
+service probe is skipped.
+
+Protocol reference: [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md),
+[RPC commands](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-commands.md)
+and [JSON event stream](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/json.md).
+`pi_processes` covers the runner against a scripted RPC peer (streaming,
+failures, dialogs, Stop with a steered message, a crash with stderr), the
+catalog, session files and MCP registration. `live_pi_takes_message_mid_turn`
+and the shared tool-output live test cover the installed CLI with `ROTA_LIVE=1`.
+
 ## Reliability boundaries
 
 A Claude screen that survives Rota's restart is followed again
@@ -1660,7 +1734,7 @@ and an exited parent with an inherited output pipe.
 
 One-time dates and finite repetition are enforced in the shared scheduler before
 any runner starts. They apply to Claude stream and interactive, Codex, Grok,
-Antigravity and Shell without requiring harness-specific scheduling support.
+Antigravity, Pi and Shell without requiring harness-specific scheduling support.
 `RoutineScheduleTests` verifies every harness's one-time reservation, persistence,
 and completion, plus finite repetition, manual-run exclusion and missed slots.
 
@@ -1672,30 +1746,30 @@ and optional native server version are saved with each run. A CLI/server version
 mismatch is visible in the chat and session API. Rota never restarts a shared
 service that may host somebody else's work.
 
-| Feature | Claude stream | Claude interactive | Codex | Grok Build | Antigravity | Shell |
-|---|---|---|---|---|---|---|
-| Local UI performance diagnostics | shared host/reader | shared host/reader | shared host/reader | shared host/reader | shared host/reader | shared host/reader |
-| Model and effort | native configuration | native configuration | native configuration | native model/options verified | native family/options verified | n/a |
-| Message while running | joins turn | terminal input | steer | queued prompt | queued prompt | Terminal |
-| Continue finished session | yes | yes | yes | yes | yes | n/a |
-| Next run on another model and effort | `--model`/`--effort` on resume | `--model`/`--effort` on resume | `turn/start` fields | `session/set_config_option` after load | flags on resume | n/a |
-| Restart with another agent | new session | new session | new session | new session | new session | discuss with an agent instead |
-| Stop and routine time limit | owned process tree | owned screen/tree | native turn confirmation | native prompt confirmation | owned process tree | owned screen/tree |
-| Native images | image blocks | file references | localImage | ACP image blocks | file references | n/a |
-| Questions | hooks/control | hooks, terminal dialogs | RPC/message | ACP | later message | n/a |
-| Reasoning/tool output | exposed blocks | native archive | exposed RPC items | ACP thought/tool content | native archive/stream | log |
-| Tool images | result blocks | result blocks | RPC/native output blocks | ACP/archive images | no verified image result block | n/a |
-| Unsupported tool-result blocks | notice with details | notice with details | notice with details | notice with details | string output, no verified block format | n/a |
-| Subagent activity | native task notifications | native task notifications | root lifecycle/status items | spawn/finish updates | confirmed launch only | n/a |
-| Context compaction note | compact_boundary, failed status | compact_boundary | contextCompaction item | auto_compact completed/failed | native archive CHECKPOINT | n/a |
-| Live answer text | partial events | transcript entries | deltas | chunks | deltas | log |
-| Retry progress | api_retry status | api_error status | willRetry status | live retry payload unverified | CLI owns retries | n/a |
-| Recover after Rota restart | durable spool | surviving screen | native thread/turn history | load replay/active prompt | durable spool | surviving screen |
-| Parallel continuation of distinct sessions | yes | yes | yes | yes | yes | no finished-session resume |
-| Terminal continuation | after run | live/after | after | after | after | live |
-| Wait for background work | non-ambient tasks | shells/agents | no root wake signal verified | native activity | CLI controls its grace period | n/a |
-| Session identity in Rota MCP | inherited | inherited | per-thread server config | per-session server config | inherited | CLI only |
-| Import schedules | Claude Desktop | Claude Desktop | Codex app, read-only | no verified routine store | store unverified | n/a |
+| Feature | Claude stream | Claude interactive | Codex | Grok Build | Antigravity | Pi | Shell |
+|---|---|---|---|---|---|---|---|
+| Local UI performance diagnostics | shared host/reader | shared host/reader | shared host/reader | shared host/reader | shared host/reader | shared host/reader | shared host/reader |
+| Model and effort | native configuration | native configuration | native configuration | native model/options verified | native family/options verified | native catalog/thinking levels | n/a |
+| Message while running | joins turn | terminal input | steer | queued prompt | queued prompt | steer | Terminal |
+| Continue finished session | yes | yes | yes | yes | yes | yes | n/a |
+| Next run on another model and effort | `--model`/`--effort` on resume | `--model`/`--effort` on resume | `turn/start` fields | `session/set_config_option` after load | flags on resume | `--model`/`--thinking` on resume | n/a |
+| Restart with another agent | new session | new session | new session | new session | new session | new session | discuss with an agent instead |
+| Stop and routine time limit | owned process tree | owned screen/tree | native turn confirmation | native prompt confirmation | owned process tree | native abort, then owned process | owned screen/tree |
+| Native images | image blocks | file references | localImage | ACP image blocks | file references | RPC image blocks | n/a |
+| Questions | hooks/control | hooks, terminal dialogs | RPC/message | ACP | later message | extension dialogs | n/a |
+| Reasoning/tool output | exposed blocks | native archive | exposed RPC items | ACP thought/tool content | native archive/stream | exposed stream events | log |
+| Tool images | result blocks | result blocks | RPC/native output blocks | ACP/archive images | no verified image result block | result blocks | n/a |
+| Unsupported tool-result blocks | notice with details | notice with details | notice with details | notice with details | string output, no verified block format | notice with details | n/a |
+| Subagent activity | native task notifications | native task notifications | root lifecycle/status items | spawn/finish updates | confirmed launch only | not reported | n/a |
+| Context compaction note | compact_boundary, failed status | compact_boundary | contextCompaction item | auto_compact completed/failed | native archive CHECKPOINT | compaction_end, session summary | n/a |
+| Live answer text | partial events | transcript entries | deltas | chunks | deltas | deltas | log |
+| Retry progress | api_retry status | api_error status | willRetry status | live retry payload unverified | CLI owns retries | auto_retry status | n/a |
+| Recover after Rota restart | durable spool | surviving screen | native thread/turn history | load replay/active prompt | durable spool | native session outcome | surviving screen |
+| Parallel continuation of distinct sessions | yes | yes | yes | yes | yes | yes | no finished-session resume |
+| Terminal continuation | after run | live/after | after | after | after | after | live |
+| Wait for background work | non-ambient tasks | shells/agents | no root wake signal verified | native activity | CLI controls its grace period | `agent_settled` only | n/a |
+| Session identity in Rota MCP | inherited | inherited | per-thread server config | per-session server config | inherited | inherited | CLI only |
+| Import schedules | Claude Desktop | Claude Desktop | Codex app, read-only | no verified routine store | store unverified | no verified routine store | n/a |
 
 Codex subagent activity and collaboration states show brief parent-session
 status notes; child messages and results never become root answers. Grok
@@ -1811,6 +1885,9 @@ Remaining provider boundaries:
   effort lists. Launch checks the returned model and effort configuration.
   Retry status parsing is defensive; a live retry payload has not been induced
   in the compatibility suite. Archive and live notification method names differ.
+- Pi reports no subagent lifecycle, background-task wake signal or verified
+  live retry payload beyond `auto_retry_*`. Its RPC process cannot outlive
+  Rota, so a restart interrupts the turn instead of reattaching.
 - Antigravity owns its background grace period and may terminate remaining
   tasks on exit. Rota does not infer a background completion guarantee. Its
   scheduled-task import store is unverified. A failed model family does not

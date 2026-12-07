@@ -47,6 +47,9 @@ and newly appended terminal history. Native event IDs distinguish revised result
 from repeated delivery at the same tool/block index; older events without IDs keep
 their existing index-based fallback. Antigravity reads available native reasoning
 before recording the next tool event, as well as before answer text and results.
+Pi streams answer and thinking deltas as `pi/<message timestamp>/<content index>`
+and reconciles them with the block's authoritative end content; its tool calls
+and results are `pi/tool/<call id>` and `pi/tool/<call id>/output`.
 These adapters apply to new events; opening an old journal does not backfill it
 from a provider archive or rewrite its records.
 The scheduler's `RunRecord` remains the authority for run outcome and attention.

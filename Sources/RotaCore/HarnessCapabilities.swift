@@ -21,6 +21,7 @@ extension LaunchMode {
         case .codexDaemon: return "codexDaemon"
         case .grokACP: return "grokACP"
         case .antigravityStream: return "antigravityStream"
+        case .piRPC: return "piRPC"
         case .screen: return "screen"
         case .terminal(let harness): return "terminal/" + harness.rawValue
         }
@@ -42,6 +43,9 @@ extension LaunchMode {
                          streamsText: true, exposesReasoning: true, waitsForBackgroundWork: true)
         case .antigravityStream:
             return .init(messages: .queued, questions: .laterMessage, images: .fileReferences,
+                         streamsText: true, exposesReasoning: true, waitsForBackgroundWork: false)
+        case .piRPC:
+            return .init(messages: .steer, questions: .hosted, images: .blocks,
                          streamsText: true, exposesReasoning: true, waitsForBackgroundWork: false)
         case .terminal:
             return .init(messages: .terminal, questions: .unavailable, images: .fileReferences,

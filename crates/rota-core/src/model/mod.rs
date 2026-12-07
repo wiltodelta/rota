@@ -2,6 +2,7 @@ pub mod attachment;
 pub mod harness;
 pub mod question;
 pub mod question_draft;
+pub mod question_pi;
 pub mod question_providers;
 pub mod question_request;
 pub mod routine;

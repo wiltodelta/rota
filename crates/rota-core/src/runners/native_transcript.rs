@@ -226,6 +226,7 @@ impl NativeTranscript {
                 ClaudeInteractiveRun::transcript_file_in(session, &home.join(".claude/projects"))
             }
             Harness::Antigravity => AntigravityQuestionArchive::open(session, home, false).map(|a| a.file),
+            Harness::Pi => super::PiSession::locate_in(session, home),
             Harness::Codex => {
                 let mut compressed = None;
                 for rel in [".codex/sessions", ".codex/archived_sessions"] {

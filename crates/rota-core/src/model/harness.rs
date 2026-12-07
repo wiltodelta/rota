@@ -15,19 +15,21 @@ pub enum Harness {
     Codex,
     Grok,
     Antigravity,
+    Pi,
     Shell,
 }
 
 impl Harness {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Claude,
         Self::Codex,
         Self::Grok,
         Self::Antigravity,
+        Self::Pi,
         Self::Shell,
     ];
 
-    pub const AGENTS: [Self; 4] = [Self::Claude, Self::Codex, Self::Grok, Self::Antigravity];
+    pub const AGENTS: [Self; 5] = [Self::Claude, Self::Codex, Self::Grok, Self::Antigravity, Self::Pi];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -35,6 +37,7 @@ impl Harness {
             Self::Codex => "codex",
             Self::Grok => "grok",
             Self::Antigravity => "antigravity",
+            Self::Pi => "pi",
             Self::Shell => "shell",
         }
     }
@@ -45,6 +48,7 @@ impl Harness {
             "codex" => Some(Self::Codex),
             "grok" => Some(Self::Grok),
             "antigravity" => Some(Self::Antigravity),
+            "pi" => Some(Self::Pi),
             "shell" => Some(Self::Shell),
             _ => None,
         }
@@ -64,6 +68,7 @@ impl Harness {
             Self::Codex => "Codex",
             Self::Grok => "Grok Build",
             Self::Antigravity => "Antigravity",
+            Self::Pi => "Pi",
             Self::Shell => "Shell",
         }
     }
@@ -83,7 +88,7 @@ impl Harness {
                 .join(self.command_name())
                 .to_string_lossy()
                 .into_owned(),
-            Self::Codex => format!("/opt/homebrew/bin/{}", self.command_name()),
+            Self::Codex | Self::Pi => format!("/opt/homebrew/bin/{}", self.command_name()),
             Self::Shell => format!("/bin/{}", self.command_name()),
         }
     }
@@ -94,6 +99,7 @@ impl Harness {
             Self::Codex => LaunchMode::CodexDaemon,
             Self::Grok => LaunchMode::GrokAcp,
             Self::Antigravity => LaunchMode::AntigravityStream,
+            Self::Pi => LaunchMode::PiRpc,
             Self::Shell => LaunchMode::Screen,
         }
     }
@@ -132,6 +138,7 @@ impl Harness {
             (Self::Codex, false) => Some((None, vec!["resume".into(), session.into()])),
             (Self::Grok, false) => Some((None, vec!["--resume".into(), session.into()])),
             (Self::Antigravity, false) => Some((None, vec!["--conversation".into(), session.into()])),
+            (Self::Pi, false) => Some((None, vec!["--session".into(), session.into()])),
             (Self::Shell, true) => Some((Some("/usr/bin/screen"), vec!["-r".into(), session.into()])),
             _ => None,
         }
@@ -150,6 +157,7 @@ pub enum LaunchMode {
     CodexDaemon,
     GrokAcp,
     AntigravityStream,
+    PiRpc,
     Screen,
     Terminal(Harness),
 }
@@ -169,6 +177,7 @@ impl LaunchMode {
             Self::CodexDaemon => "codexDaemon".to_string(),
             Self::GrokAcp => "grokACP".to_string(),
             Self::AntigravityStream => "antigravityStream".to_string(),
+            Self::PiRpc => "piRPC".to_string(),
             Self::Screen => "screen".to_string(),
             Self::Terminal(h) => format!("terminal/{}", h.as_str()),
         }
@@ -216,6 +225,14 @@ impl LaunchMode {
                 exposes_reasoning: true,
                 waits_for_background_work: false,
             },
+            Self::PiRpc => HarnessCapabilities {
+                messages: HarnessMessages::Steer,
+                questions: HarnessQuestions::Hosted,
+                images: HarnessImages::Blocks,
+                streams_text: true,
+                exposes_reasoning: true,
+                waits_for_background_work: false,
+            },
             Self::Terminal(_) => HarnessCapabilities {
                 messages: HarnessMessages::Terminal,
                 questions: HarnessQuestions::Unavailable,
@@ -244,6 +261,7 @@ impl Serialize for LaunchMode {
             Self::CodexDaemon => json!({"codexDaemon": {}}),
             Self::GrokAcp => json!({"grokACP": {}}),
             Self::AntigravityStream => json!({"antigravityStream": {}}),
+            Self::PiRpc => json!({"piRPC": {}}),
             Self::Screen => json!({"screen": {}}),
             Self::Terminal(harness) => json!({"terminal": {"_0": harness.as_str()}}),
         };
@@ -261,6 +279,7 @@ impl<'de> Deserialize<'de> for LaunchMode {
                 "codexDaemon" | "codexAppServer" => Ok(Self::CodexDaemon),
                 "grokACP" => Ok(Self::GrokAcp),
                 "antigravityStream" => Ok(Self::AntigravityStream),
+                "piRPC" => Ok(Self::PiRpc),
                 "screen" | "shellScreen" => Ok(Self::Screen),
                 other if other.starts_with("terminal/") => Harness::parse(&other[9..])
                     .map(Self::Terminal)
@@ -281,6 +300,8 @@ impl<'de> Deserialize<'de> for LaunchMode {
             Ok(Self::GrokAcp)
         } else if obj.contains_key("antigravityStream") {
             Ok(Self::AntigravityStream)
+        } else if obj.contains_key("piRPC") {
+            Ok(Self::PiRpc)
         } else if obj.contains_key("screen") || obj.contains_key("shellScreen") {
             Ok(Self::Screen)
         } else if let Some(term) = obj.get("terminal") {

@@ -5,8 +5,8 @@ description: Review weekly changes in Rota's supported harness protocols, docume
 
 # Weekly harness compatibility review
 
-Operator: Victor. Review Claude Code (stream and interactive), Codex, Grok Build
-and Antigravity against Rota's current implementation. Shell has no vendor model
+Operator: Victor. Review Claude Code (stream and interactive), Codex, Grok Build,
+Antigravity and Pi against Rota's current implementation. Shell has no vendor model
 catalog. This routine collects evidence and proposes changes; its write boundary
 is its own sanitized state, lessons and report. Do not change application code,
 settings, dependencies, source manifest, this skill or scheduler registrations.

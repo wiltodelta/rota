@@ -63,7 +63,7 @@ Manual runs and skipped slots do not count. Changing scheduling fields resets th
             "harness".into(),
             json!({
                 "type": "string",
-                "description": "Where it runs: claude (Claude Code), codex, grok (Grok Build), antigravity (agy) or shell (a zsh command).",
+                "description": "Where it runs: claude (Claude Code), codex, grok (Grok Build), antigravity (agy), pi or shell (a zsh command).",
                 "enum": harness_enum,
             }),
         );

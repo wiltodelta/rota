@@ -2,8 +2,8 @@
 
 **One place for your agent routines.**
 
-Schedule work across **Claude Code, Codex, Grok Build, Antigravity, and shell
-commands**. Read the results, answer questions, and continue conversations in
+Schedule work across **Claude Code, Codex, Grok Build, Antigravity, Pi, and
+shell commands**. Read the results, answer questions, and continue conversations in
 one native macOS app. Choose the harness and model for each routine, and
 change them when another agent fits the job better.
 
@@ -89,7 +89,7 @@ until you answer it or explicitly cancel the request.
 
 *Questions stay with the work that prompted them.*
 
-Claude Code, Codex, Grok Build, and Antigravity sessions can also continue in Terminal.
+Claude Code, Codex, Grok Build, Antigravity, and Pi sessions can also continue in Terminal.
 Rota follows the new activity while it stays open. Question forms,
 mid-run messages, and terminal continuation differ by agent; see
 [agent questions](docs/agent-questions.md) and the [user guide](docs/user-guide.md).

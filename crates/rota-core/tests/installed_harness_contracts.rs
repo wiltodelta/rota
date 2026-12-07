@@ -85,6 +85,22 @@ fn antigravity_flags() {
 }
 
 #[test]
+fn pi_rpc_flags() {
+    check_flags(
+        Harness::Pi,
+        &["--help"],
+        &[
+            "--mode",
+            "--session",
+            "--model",
+            "--thinking",
+            "--no-session",
+            "--offline",
+        ],
+    );
+}
+
+#[test]
 fn installed_codex_interaction_schema_matches_adapters() {
     let Some(codex) = configured_or_installed_executable(Harness::Codex) else {
         return;
