@@ -32,6 +32,11 @@ struct RotaApp: App {
             }
             RoutineCommands()
             SessionCommands()
+            CommandGroup(after: .textEditing) {
+                Button("Find Routine") { AppModel.shared.findRoutine() }
+                    .keyboardShortcut("f")
+                    .disabled(AppModel.shared.scheduler.routines.isEmpty)
+            }
             // A single zoom for all app content; chat fonts remain independently configurable.
             CommandGroup(after: .toolbar) {
                 ViewMenuCommands()
@@ -79,6 +84,8 @@ final class AppModel {
         }
         sessionAttachments = [:]
     }
+    /// The sidebar's routine name search; it lasts for this app launch.
+    var routineSearch = ""
     var presentingNew = false
     var presentingImport = false
     var sessionToDelete: RunRecord?

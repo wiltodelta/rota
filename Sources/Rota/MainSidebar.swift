@@ -6,8 +6,7 @@ struct MainSidebar: View {
     @Environment(\.interfaceScale) private var metrics
     @Environment(\.appearsActive) private var appearsActive
     @Environment(AppModel.self) private var model
-    @AppStorage("routinesExpanded") private var routinesExpanded = true
-    private enum Focus: Hashable { case list, filter }
+    private enum Focus: Hashable { case list, filter, search }
     @FocusState private var focus: Focus?
     @State private var filterFocusRequested = false
     @State private var routineToDelete: Routine?
@@ -24,17 +23,8 @@ struct MainSidebar: View {
         let activeList = appearsActive && focus == .list
         ScrollViewReader { proxy in
             List(selection: $model.selection) {
-                Section(isExpanded: $routinesExpanded) {
-                    ForEach(RoutineOrder.byNextRun(model.scheduler.routines)) { routine in
-                        RoutineRow(routine: routine,
-                                   onAccent: activeList && model.selection == .routine(routine.id))
-                            .interfaceFont(.body)
-                            .tag(SidebarItem.routine(routine.id))
-                    }
-                } header: {
-                    SidebarHeader(title: "Routines")
-                        .leadingEdge($headerEdge)
-                }
+                // Its own view: typing in the search redraws only the routines.
+                RoutinesSection(activeList: activeList, headerEdge: $headerEdge)
                 Section {
                     sessionHeader
                         .selectionDisabled()
@@ -106,7 +96,29 @@ struct MainSidebar: View {
             }
             .onChange(of: model.keyboard.listFocus) { focus = .list }
             .routineDeleteConfirmation($routineToDelete) {}
+            // Outside the list's focus and key handlers, so typing never reaches them.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !model.scheduler.routines.isEmpty { searchField }
+            }
         }
+    }
+
+    private var searchField: some View {
+        @Bindable var model = model
+        return RoutineSearchField(query: $model.routineSearch, openFirstMatch: openFirstMatch,
+                                  leave: { focus = .list })
+            .focused($focus, equals: .search)
+            .padding(.horizontal, metrics.points(10))
+            .padding(.vertical, metrics.points(6))
+            .onChange(of: model.keyboard.routineSearchFocus) { focus = .search }
+    }
+
+    /// Return or Down in the search opens the first match, then moves on through the list.
+    private func openFirstMatch() {
+        let routines = RoutineOrder.byNextRun(model.scheduler.routines)
+        guard let first = RoutineOrder.matching(routines, query: model.routineSearch).first else { return }
+        model.selection = .routine(first.id)
+        focus = .list
     }
 
     /// Moves a heading in a list row onto the Routines header's edge, whatever insets
@@ -137,6 +149,38 @@ struct MainSidebar: View {
         .leadingEdge($rowEdge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sessionsSection")
+    }
+}
+
+/// The Routines section, narrowed by the sidebar's name search; a search shows its
+/// matches even when the section is collapsed.
+private struct RoutinesSection: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("routinesExpanded") private var routinesExpanded = true
+    let activeList: Bool
+    @Binding var headerEdge: CGFloat?
+
+    var body: some View {
+        let routines = RoutineOrder.matching(RoutineOrder.byNextRun(model.scheduler.routines),
+                                             query: model.routineSearch)
+        let searching = RoutineOrder.isSearching(model.routineSearch)
+        Section(isExpanded: Binding(get: { routinesExpanded || searching }, set: { routinesExpanded = $0 })) {
+            ForEach(routines) { routine in
+                RoutineRow(routine: routine, onAccent: activeList && model.selection == .routine(routine.id))
+                    .interfaceFont(.body)
+                    .tag(SidebarItem.routine(routine.id))
+            }
+            if searching, routines.isEmpty {
+                Text("No matching routines")
+                    .interfaceFont(.callout)
+                    .foregroundStyle(Color.secondaryText)
+                    .selectionDisabled()
+                    .accessibilityIdentifier("routineSearchEmpty")
+            }
+        } header: {
+            SidebarHeader(title: "Routines")
+                .leadingEdge($headerEdge)
+        }
     }
 }
 

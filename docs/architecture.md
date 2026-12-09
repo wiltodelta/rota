@@ -818,8 +818,12 @@ automatically open and mark the remaining unread sessions. External destinations
 reset a filter that would otherwise hide the requested session; returning from
 Settings preserves the previous filter and pinned selection. Filter logic and
 navigation boundaries are covered by `SessionFilterTests`.
+The sidebar's routine search (`RoutineSearchField`, `AppModel.routineSearch`) filters only the
+Routines section by name through `RoutineOrder.matching`, covered by `RoutineOrderTests`; sessions keep
+their own filter. It lasts for the launch, and a search expands a collapsed Routines section.
 `scripts/ui-check.sh --filters-only` checks combined categories, individual removal,
-menu deselection, All Sessions reset and arrow navigation in both appearances and zoom levels.
+menu deselection, All Sessions reset and arrow navigation, then Command-F, routine search
+matches, the empty result, Return to the first match and Escape, in both appearances and zoom levels.
 Each appearance resets zoom before the enlarged pass.
 `scripts/ui-check.sh --keyboard-only` additionally exercises real arrow and Tab events, text
 selection in the composer, empty results, condition reset, unread retention,

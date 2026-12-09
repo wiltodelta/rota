@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Keyboard requests that cross views: the sidebar list hands focus to the message
-/// field and pages the transcript beside it; the field hands focus back; the Session
-/// menu reaches the open session's question, earlier messages and quick replies.
+/// field and pages the transcript beside it; the field hands focus back; Find Routine
+/// reaches the sidebar's search; the Session menu reaches the open session's question,
+/// earlier messages and quick replies.
 @MainActor
 @Observable
 final class KeyboardRequests {
@@ -18,6 +19,7 @@ final class KeyboardRequests {
 
     private(set) var composerFocus = 0
     private(set) var listFocus = 0
+    private(set) var routineSearchFocus = 0
     private(set) var page: Page?
     private(set) var questionReveal = 0
     private(set) var earlierMessages = 0
@@ -35,6 +37,7 @@ final class KeyboardRequests {
     }
     func focusComposer() { composerFocus += 1 }
     func focusList() { listFocus += 1 }
+    func focusRoutineSearch() { routineSearchFocus += 1 }
     func scrollTranscript(down: Bool) { page = Page(down: down, serial: (page?.serial ?? 0) + 1) }
 }
 

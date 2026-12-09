@@ -27,8 +27,20 @@ final class RoutineOrderTests: XCTestCase {
         XCTAssertTrue(RoutineOrder.byNextRun([]).isEmpty)
     }
 
-    private func routine(_ id: String, next: TimeInterval?, enabled: Bool = true) -> Routine {
-        Routine(id: id, name: id, workingDirectory: "/tmp", schedule: "0 9 * * *", enabled: enabled,
+    func testNameSearchIgnoresCaseAndDiacriticsAndKeepsOrder() {
+        let routines = [routine("a", name: "Daily Café report"), routine("b", name: "Backup"),
+                        routine("c", name: "weekly cafe digest")]
+        XCTAssertEqual(RoutineOrder.matching(routines, query: "CAFE").map(\.id), ["a", "c"])
+        XCTAssertEqual(RoutineOrder.matching(routines, query: "  back ").map(\.id), ["b"])
+        XCTAssertEqual(RoutineOrder.matching(routines, query: " ").map(\.id), ["a", "b", "c"])
+        XCTAssertTrue(RoutineOrder.matching(routines, query: "missing").isEmpty)
+        XCTAssertEqual(RoutineOrder.matching(routines, query: "b").map(\.id), ["b"],
+                       "The search matches names, not ids")
+    }
+
+    private func routine(_ id: String, name: String? = nil, next: TimeInterval? = nil,
+                         enabled: Bool = true) -> Routine {
+        Routine(id: id, name: name ?? id, workingDirectory: "/tmp", schedule: "0 9 * * *", enabled: enabled,
                 prompt: "Synthetic fixture", nextFire: next.map { Date(timeIntervalSince1970: $0) })
     }
 }

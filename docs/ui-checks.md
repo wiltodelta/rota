@@ -23,6 +23,9 @@ mid-run (`Rota did not become active`); allow it in the guest and rerun.
 button); `cua do click` refuses a point over another app's window. Until then,
 guest `screencapture` through `cua sb exec` waits on that permission, so take
 smoke captures with `cua sb screenshot`.
+`capture-screenshots.sh` raises the same kind of prompt for `bash`; accept it the same way.
+`cua sb exec` stops a command after 120 seconds by default, which kills a suite
+mid-run: start `ui-suite.py` detached in the guest (`nohup … &`) and poll its log.
 `--host` is reserved for explicitly agreed host diagnostics.
 Guest execution suppresses the keyboard and mouse notice.
 

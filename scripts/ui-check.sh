@@ -10,7 +10,7 @@
 #   scripts/ui-check.sh --scroll-only     long transcript and question navigation only
 #   scripts/ui-check.sh --parallel-only   continue and stop independent sessions with synthetic Claude
 #   scripts/ui-check.sh --paint-only      first transcript paint without AX or scroll input
-#   scripts/ui-check.sh --filters-only    combined session categories and resets only
+#   scripts/ui-check.sh --filters-only    combined session categories, resets and routine search only
 #   scripts/ui-check.sh --calendar-only   the Schedule view, its toolbar button and menu only
 #   scripts/ui-check.sh --keyboard-only   session/filter arrows, focus, session keys, panel keys, live states
 #   scripts/ui-check.sh --switch-only     repeated session switches, paint checked before transcript AX
@@ -834,6 +834,33 @@ check_session_filter_union() {
     "$DRIVER" choose sessionFilter 'All Sessions'
 }
 
+# Edit > Find Routine narrows the sidebar's routines by name; Return opens the first match.
+check_routine_search() {
+    "$DRIVER" focus routineSidebar
+    "$DRIVER" key command-f
+    wait_focused routineSearch || fail 'Command-F focuses the routine search'
+    render_routine_search
+    "$DRIVER" set routineSearch 'no such routine'
+    check wait_exists routineSearchEmpty
+    "$DRIVER" set routineSearch conv
+    "$DRIVER" focus routineSearch
+    "$DRIVER" key return
+    check wait_selected routineHarness-keyboard-conversations
+    wait_focused routineSidebar || fail 'Return moves from the routine search to the list'
+    "$DRIVER" focus routineSearch
+    "$DRIVER" key escape
+    check wait_value routineSearch ''
+    check wait_exists routineHarness-keyboard-running
+}
+
+render_routine_search() {
+    "$DRIVER" set routineSearch RUNNING
+    check wait_exists routineHarness-keyboard-running
+    if "$DRIVER" exists routineHarness-keyboard-conversations; then fail 'search hides routines that do not match'; fi
+    capture 'Keyboard conversations' "$appearance-routine-search-$zoom"
+    "$DRIVER" set routineSearch ''
+}
+
 render_session_filter_union() {
     "$DRIVER" choose sessionFilter 'All Sessions'
     "$DRIVER" choose sessionFilter Failed
@@ -867,9 +894,11 @@ PYTHON_IDS
             check wait_visible sessionFilter
             if [[ "$PHASE" == renders ]]; then
                 render_session_filter_union
+                render_routine_search
                 continue
             fi
             check_session_filter_union
+            check_routine_search
             "$DRIVER" choose sessionFilter 'Needs Attention'
             focus_session_filter
             "$DRIVER" choose sessionFilter 'Needs Attention' 'All Sessions'

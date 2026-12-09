@@ -559,7 +559,8 @@ case "key":
         "shift-command-r": (15, [.maskCommand, .maskShift]), "shift-command-a": (0, [.maskCommand, .maskShift]),
         "shift-command-d": (2, [.maskCommand, .maskShift]), "shift-command-e": (14, [.maskCommand, .maskShift]),
         "shift-command-u": (32, [.maskCommand, .maskShift]),
-        "command-r": (15, .maskCommand), "command-period": (47, .maskCommand), "command-1": (18, .maskCommand)
+        "command-r": (15, .maskCommand), "command-period": (47, .maskCommand), "command-1": (18, .maskCommand),
+        "command-f": (3, .maskCommand)
     ]
     guard arguments.count == 2, let (code, flags) = keys[arguments[1]] else { fail("unknown key") }
     let navigationKeys: Set<String> = ["up", "down", "left", "right", "tab", "shift-tab", "command-down", "shift-left",

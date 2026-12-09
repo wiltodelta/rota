@@ -10,7 +10,9 @@
   chosen date and time, repeat a limited number of times, or keep a recurring
   schedule. Custom repetition accepts standard five-field cron and shows the next run.
 - **Sessions are the main view.** The collapsible Routines section stays at the top of the sidebar
-  and remembers whether you left it expanded. Below it, the Sessions section lists every routine's sessions,
+  and remembers whether you left it expanded. The search field above it (Edit > Find Routine,
+  Command-F) narrows the routines by name, ignoring case and accents; Return or Down opens the
+  first match, and Escape clears the search. Below it, the Sessions section lists every routine's sessions,
   most recently active first, grouped by the day of the latest activity. Continuing an older
   conversation brings it to the top; opening or reading it does not change its position.
   A session reads as a chat laid out like
@@ -326,6 +328,7 @@
   and Back or Escape returns to your routines and sessions. It reopens on the
   section you used last.
 - Menus: File > New Routine… (Command-N) and Import Routines…;
+  Edit > Find Routine (Command-F);
   View > Show Schedule (Shift-Command-S, checked while open) and View > Schedule (Today, Previous
   Week, Next Week, Show Paused Routines);
   Routine > Run Now (Command-R), Stop (Command-.) and Edit Routine…
