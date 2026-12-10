@@ -231,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         observeStatus()
 
         Updater.shared.start()
-        macState = MacState(scheduler: model.scheduler)
+        macState = MacState(scheduler: model.scheduler, settings: model.settings)
         model.scheduler.start()
         startControlServer()
         if model.scheduler.routines.isEmpty { showMainWindow() }

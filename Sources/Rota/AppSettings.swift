@@ -89,6 +89,9 @@ final class AppSettings {
 
     /// Finds the installed copies, then each agent's models, all agents at once.
     /// Publish each catalog as it arrives; a slow CLI must not hold up another.
+    /// An empty catalog is read again after each of `retryDelays`: at login the
+    /// network may not be up yet, and an agent that lists models online returns none.
+    /// `networkBecameAvailable` covers a network that comes back later.
     /// A newer call replaces one still running, so the latest choices win.
     @discardableResult
     func refreshInstalled(
@@ -97,7 +100,8 @@ final class AppSettings {
         },
         catalog: @escaping @Sendable (Harness, String) async -> [ModelOption] = {
             ModelCatalog.models(for: $0, executable: $1)
-        }
+        },
+        retryDelays: [Duration] = [.seconds(20), .seconds(60), .seconds(300)]
     ) -> Task<Void, Never> {
         let chosen = Dictionary(uniqueKeysWithValues: Harness.agents.map { ($0, chosenExecutable(for: $0)) })
         refreshing?.cancel()
@@ -109,24 +113,41 @@ final class AppSettings {
                 guard !Task.isCancelled else { return }
                 self.installed = found
             }
-            await withTaskGroup(of: (Harness, [ModelOption]).self) { group in
+            await withTaskGroup(of: Void.self) { group in
                 for harness in Harness.agents {
                     let executable = Self.resolve(harness, chosen: chosen[harness] ?? nil,
                                                   installed: found[harness] ?? [])
-                    group.addTask { (harness, await catalog(harness, executable)) }
-                }
-                for await (harness, options) in group {
-                    guard !Task.isCancelled else { return }
-                    await MainActor.run {
-                        guard !Task.isCancelled else { return }
-                        self.models[harness] = options
-                        self.loadingModels.remove(harness)
+                    group.addTask {
+                        for delay in [.zero] + retryDelays {
+                            try? await Task.sleep(for: delay)
+                            guard !Task.isCancelled else { return }
+                            let options = await catalog(harness, executable)
+                            await MainActor.run {
+                                guard !Task.isCancelled else { return }
+                                if self.models[harness] != options { self.models[harness] = options }
+                                self.loadingModels.remove(harness)
+                            }
+                            if !options.isEmpty { return }
+                        }
                     }
                 }
             }
         }
         refreshing = refresh
         return refresh
+    }
+
+    /// Reads the catalogs again when an installed agent listed no models: it may
+    /// have been offline. Returns nil when every installed agent has its models.
+    @discardableResult
+    func networkBecameAvailable(
+        refresh: (AppSettings) -> Task<Void, Never> = { $0.refreshInstalled() }
+    ) -> Task<Void, Never>? {
+        let empty = Harness.agents.contains { harness in
+            models[harness]?.isEmpty == true && !loadingModels.contains(harness)
+                && (chosenExecutable(for: harness) != nil || !(installed[harness] ?? []).isEmpty)
+        }
+        return empty ? refresh(self) : nil
     }
 
     private static func byName(_ values: [Harness: String]) -> [String: String] {

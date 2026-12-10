@@ -17,7 +17,7 @@ final class MacState {
     private(set) var poweringOff = false
     private var sleep = SleepState()
 
-    init(scheduler: Scheduler) {
+    init(scheduler: Scheduler, settings: AppSettings) {
         scheduler.isOnline = { [weak self] in
             guard let self else { return true }
             return (self.online ?? true) && !self.sleep.isAsleep()
@@ -28,7 +28,9 @@ final class MacState {
                 guard let self, self.online != satisfied else { return }
                 self.online = satisfied
                 Self.log.info("Network \(satisfied ? "available" : "unavailable", privacy: .public)")
-                if satisfied { scheduler.networkBecameAvailable() }
+                guard satisfied else { return }
+                scheduler.networkBecameAvailable()
+                settings.networkBecameAvailable()
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.wiltodelta.rota.network"))

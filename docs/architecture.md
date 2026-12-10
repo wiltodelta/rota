@@ -1504,7 +1504,10 @@ catalog's default family. Failed families leave independently verified families 
 an overall deadline and reports incomplete metadata to compatibility checks.
 The next catalog refresh retries the read. Unverified
 effort-specific variants never become selectable families. `AppSettings` publishes each agent's catalog as it
-arrives, so a slow CLI cannot delay another agent's ready models. The form
+arrives, so a slow CLI cannot delay another agent's ready models. An empty
+catalog is read again a few times (`AppSettings.refreshInstalled` `retryDelays`)
+and once more when the network comes back (`MacState`): at login the network may
+not be up yet, and a CLI that lists models online then returns none. The form
 reports loading and unavailable catalogs separately from a verified model
 whose effort is fixed. A canceled refresh cannot replace newer results.
 Before a new or continued run, `AntigravityConfiguration` resolves `/model` with

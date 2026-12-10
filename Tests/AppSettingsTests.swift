@@ -21,13 +21,50 @@ final class AppSettingsTests: XCTestCase {
         let refresh = settings.refreshInstalled(discover: { [:] }, catalog: { harness, _ in
             if harness != .antigravity { await peer.wait() }
             return harness == .antigravity ? [option] : []
-        })
+        }, retryDelays: [])
         await fulfillment(of: [published], timeout: 10)
         XCTAssertEqual(settings.models[.antigravity], [option])
         XCTAssertNil(settings.models[.claude], "The slow CLI has not been released")
         await peer.release()
         await refresh.value
         XCTAssertTrue(settings.loadingModels.isEmpty)
+    }
+
+    func testEmptyCatalogIsReadAgainUntilTheAgentListsModels() async throws {
+        let suite = "rota-settings-test-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults, refreshOnInit: false)
+        let attempts = CatalogAttempts()
+        let option = ModelOption(id: "model-a", title: "Model A", efforts: [])
+        // Offline at login: the first two reads come back empty, the third lists the model.
+        await settings.refreshInstalled(discover: { [:] }, catalog: { harness, _ in
+            await attempts.next(harness) < 3 ? [] : [option]
+        }, retryDelays: [.zero, .zero, .zero]).value
+        XCTAssertEqual(settings.models[.antigravity], [option])
+        let antigravityReads = await attempts.count(.antigravity)
+        XCTAssertEqual(antigravityReads, 3, "A listed catalog is not read again")
+        XCTAssertTrue(settings.loadingModels.isEmpty)
+    }
+
+    func testNetworkReturnReadsAgainOnlyWhenAnInstalledAgentListedNoModels() async throws {
+        let suite = "rota-settings-test-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults, refreshOnInit: false)
+        let option = ModelOption(id: "model-a", title: "Model A", efforts: [])
+        let agy = InstalledExecutable(path: "/opt/agy")
+        let read = { (offline: Bool) in
+            settings.refreshInstalled(discover: { [.antigravity: [agy]] }, catalog: { harness, _ in
+                harness == .antigravity && !offline ? [option] : []
+            }, retryDelays: [])
+        }
+        await read(true).value
+        // Agents that are not installed stay empty and never ask for another read.
+        await settings.networkBecameAvailable { _ in read(false) }?.value
+        XCTAssertEqual(settings.models[.antigravity], [option])
+        XCTAssertNil(settings.networkBecameAvailable { _ in read(false) },
+                     "Every installed agent has its models")
     }
 
     func testCancelledRefreshCannotReplaceNewerCatalogs() async throws {
@@ -105,4 +142,15 @@ private actor CatalogGate {
         for continuation in continuations { continuation.resume() }
         continuations.removeAll()
     }
+}
+
+private actor CatalogAttempts {
+    private var counts: [Harness: Int] = [:]
+
+    func next(_ harness: Harness) -> Int {
+        counts[harness, default: 0] += 1
+        return counts[harness, default: 0]
+    }
+
+    func count(_ harness: Harness) -> Int { counts[harness, default: 0] }
 }
