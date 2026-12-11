@@ -174,6 +174,11 @@ flowchart LR
   users select Persistent for Rota in System Settings > Notifications to keep
   these banners visible until dismissed. Withdrawal also removes informational
   notices from Notification Center, and only runs while Rota is running.
+- A routine's `quiet` flag (Notify only on failure) overrides Notify on normal
+  completion for that routine: `Notifier.runEnded` and `build_run_ended_payload`
+  drop its success notice, and `finish_run` stamps `readAt` with `endedAt` on a
+  `Succeeded` outcome without attention, so the session never counts as unread.
+  Failures, skips, pauses, questions and `notify_user` notices are unchanged.
 - `AgentQuestion` normalizes native questions, plan approvals and MCP forms/URL
   requests. `RunEvents.question` registers the request with the scheduler,
   persists its fields in `RunRecord.questions`, marks the session as needing

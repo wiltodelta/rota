@@ -393,3 +393,41 @@ fn sleep_and_network_resilience_and_handoff_sessions() {
         LaunchMode::Terminal(Harness::Codex)
     );
 }
+
+#[test]
+fn a_quiet_routine_files_successes_as_read_and_notifies_only_failures() {
+    let (tmp, sched, launcher, notifier, _clock) = setup();
+    sched.set_completion_notifications(true);
+    let proj = tmp.0.join("project").to_string_lossy().into_owned();
+    let mut quiet = Routine::new("vpn", "VPN", &proj, "0 9 * * *", Harness::Shell, false, "true");
+    quiet.quiet = true;
+    sched.create_routine(quiet).unwrap();
+    sched
+        .create_routine(Routine::new(
+            "loud",
+            "Loud",
+            &proj,
+            "0 9 * * *",
+            Harness::Shell,
+            false,
+            "true",
+        ))
+        .unwrap();
+
+    sched.run_now("vpn").unwrap();
+    (launcher.events.lock().unwrap()[0].finished)(RunOutcome::Succeeded);
+    assert!(notifier.payloads.lock().unwrap().is_empty());
+    assert!(!sched.records_for("vpn")[0].is_unread());
+
+    sched.run_now("loud").unwrap();
+    (launcher.events.lock().unwrap()[1].finished)(RunOutcome::Succeeded);
+    assert_eq!(notifier.payloads.lock().unwrap().len(), 1);
+    assert!(sched.records_for("loud")[0].is_unread());
+
+    sched.run_now("vpn").unwrap();
+    (launcher.events.lock().unwrap()[2].finished)(RunOutcome::Failed { exit_code: 1 });
+    let payloads = notifier.payloads.lock().unwrap();
+    assert_eq!(payloads.len(), 2);
+    assert_eq!(payloads[1].title, "VPN");
+    assert!(sched.records_for("vpn")[0].is_unread());
+}

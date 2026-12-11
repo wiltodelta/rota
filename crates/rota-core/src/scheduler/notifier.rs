@@ -73,7 +73,8 @@ pub fn build_run_ended_payload(
     routine: &Routine,
     notify_on_success: bool,
 ) -> Option<NotificationPayload> {
-    if !record.outcome.is_failure() && !(record.outcome == RunOutcome::Succeeded && notify_on_success) {
+    let success_notifies = notify_on_success && !routine.quiet;
+    if !record.outcome.is_failure() && !(record.outcome == RunOutcome::Succeeded && success_notifies) {
         return None;
     }
     let temporary = !requires_attention(Some(record));

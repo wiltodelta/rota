@@ -17,6 +17,8 @@ public struct Routine: Codable, Identifiable, Equatable, Sendable {
     public var prompt: String
     /// Stops a run that takes longer; nil lets every run take as long as it needs.
     public var timeLimitMinutes: Int?
+    /// A successful run posts no notification and is filed as read; failures still notify.
+    public var quiet: Bool = false
     /// The model id to run on; nil leaves the harness's own default.
     public var model: String?
     /// The reasoning effort; nil leaves the model's default.
@@ -77,6 +79,7 @@ public struct Routine: Codable, Identifiable, Equatable, Sendable {
             .decodeIfPresent(Int.self, forKey: .timeoutMinutes)
         timeLimitMinutes = try values.decodeIfPresent(Int.self, forKey: .timeLimitMinutes)
             ?? legacy.flatMap { $0 == 60 ? nil : $0 }
+        quiet = try values.decodeIfPresent(Bool.self, forKey: .quiet) ?? false
     }
 
     /// The handoff Claude Desktop stubs carry, for a routine created by hand.

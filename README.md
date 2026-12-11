@@ -148,7 +148,8 @@ work that takes longer than expected.
 - Interrupted agent work can resume in the same session after sleep,
   shutdown, or a network error. Shell commands are never automatically retried.
 - Failures and questions can notify you. Normal completion notifications
-  are optional, and repeated scheduled failures pause the routine.
+  are optional, a routine can be set to notify only on failure, and repeated
+  scheduled failures pause the routine.
 
 Unread results and unanswered questions stay visible in Rota. See the
 [user guide](docs/user-guide.md#features) for catch-up windows, recovery

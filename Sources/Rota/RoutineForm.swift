@@ -71,6 +71,8 @@ struct RoutineForm: View {
             }
             RoutineScheduleForm(draft: $draft)
             TimeLimitField(minutes: $draft.timeLimitMinutes)
+            Toggle("Notify only on failure", isOn: $draft.quiet)
+                .accessibilityIdentifier("routineQuiet")
         }
         .formStyle(.grouped)
         .toggleStyle(InterfaceFormToggleStyle())

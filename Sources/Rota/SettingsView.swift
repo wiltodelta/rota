@@ -21,7 +21,8 @@ struct GeneralSettings: View {
             } header: {
                 Text("Notifications")
             } footer: {
-                Text("Failed runs and missed slots notify. Slots skipped while a run is still going stay quiet.")
+                Text("Failed runs and missed slots notify. Slots skipped while a run is still going stay quiet, "
+                     + "and so do completed runs of a routine set to notify only on failure.")
                     .foregroundStyle(Color.secondaryText)
             }
             Section {

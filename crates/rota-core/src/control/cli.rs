@@ -14,7 +14,7 @@ pub struct CliArguments {
 }
 
 impl CliArguments {
-    const FLAG_NAMES: [&'static str; 12] = [
+    const FLAG_NAMES: [&'static str; 14] = [
         "json",
         "off",
         "disabled",
@@ -27,6 +27,8 @@ impl CliArguments {
         "repeat",
         "no-run-limit",
         "paused",
+        "quiet",
+        "no-quiet",
     ];
 
     pub fn parse(raw: &[String]) -> Result<Self, ControlError> {
@@ -209,6 +211,15 @@ impl ControlCli {
         if arguments.flags.contains("default-model") {
             fields.insert("model".to_string(), Value::Null);
             fields.insert("effort".to_string(), Value::Null);
+        }
+        if arguments.flags.contains("quiet") && arguments.flags.contains("no-quiet") {
+            return Err(ControlError::new("Choose --quiet or --no-quiet."));
+        }
+        if arguments.flags.contains("quiet") || arguments.flags.contains("no-quiet") {
+            fields.insert(
+                "quiet".to_string(),
+                Value::Bool(arguments.flags.contains("quiet")),
+            );
         }
         if arguments.flags.contains("off") || arguments.flags.contains("disabled") {
             fields.insert("enabled".to_string(), Value::Bool(false));

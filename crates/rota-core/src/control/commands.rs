@@ -287,6 +287,9 @@ impl Scheduler {
         if params.contains_key("timeLimitMinutes") {
             routine.time_limit_minutes = opt_i64(params, "timeLimitMinutes")?;
         }
+        if let Some(quiet) = opt_bool(params, "quiet")? {
+            routine.quiet = quiet;
+        }
         if let Some(enabled) = opt_bool(params, "enabled")? {
             routine.enabled = enabled;
         }

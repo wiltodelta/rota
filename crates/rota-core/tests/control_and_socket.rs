@@ -117,6 +117,25 @@ fn every_public_control_method_has_a_tool_and_cli_command_and_aliases_work() {
         }
     }
 
+    for (flags, expected) in [
+        (&["--quiet"][..], Some(true)),
+        (&["--no-quiet"], Some(false)),
+        (&[], None),
+    ] {
+        let raw: Vec<String> = ["update", "digest"]
+            .iter()
+            .chain(flags)
+            .map(|s| s.to_string())
+            .collect();
+        let (_, params) =
+            ControlCli::request("update", &CliArguments::parse(&raw).unwrap(), &empty_env).unwrap();
+        assert_eq!(params.get("quiet").and_then(Value::as_bool), expected);
+    }
+    let both: Vec<String> = ["update", "digest", "--quiet", "--no-quiet"]
+        .map(String::from)
+        .to_vec();
+    assert!(ControlCli::request("update", &CliArguments::parse(&both).unwrap(), &empty_env).is_err());
+
     // Session context binding never selects a deletion target.
     let mut env = HashMap::new();
     env.insert("ROTA_SESSION".into(), "own-session".into());
@@ -190,6 +209,16 @@ fn control_server_socket_permissions_attachments_and_error_handling() {
     )
     .unwrap();
     assert_eq!(created["scheduleText"], "Weekdays at 9:00\u{202F}AM");
+    assert!(created.get("quiet").is_none());
+    let quiet = ControlClient::call(
+        "routines.update",
+        json!({ "id": "digest", "quiet": true }),
+        &socket,
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    assert_eq!(quiet["quiet"], true);
+    assert!(sched.routine("digest").unwrap().quiet);
 
     let run = ControlClient::call(
         "routines.run",

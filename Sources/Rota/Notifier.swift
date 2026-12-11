@@ -3,7 +3,7 @@ import os
 import RotaCore
 import UserNotifications
 
-/// Posts a macOS notification when a run fails, and on success when asked to.
+/// Posts a macOS notification when a run fails, and on success when asked to, unless the routine is quiet.
 @MainActor
 final class Notifier: NSObject, RunNotifying, UNUserNotificationCenterDelegate {
     nonisolated private static let log = Logger(subsystem: "com.wiltodelta.rota", category: "notifications")
@@ -73,7 +73,7 @@ final class Notifier: NSObject, RunNotifying, UNUserNotificationCenterDelegate {
 
     func runEnded(_ record: RunRecord, routine: Routine) {
         // A lost connection Rota is still retrying is not a failure yet.
-        guard record.showsFailure || (record.outcome == .succeeded && notifyOnSuccess())
+        guard record.showsFailure || (record.outcome == .succeeded && notifyOnSuccess() && !routine.quiet)
         else { return }
         let content = UNMutableNotificationContent()
         content.title = routine.name

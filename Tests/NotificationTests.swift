@@ -59,6 +59,23 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(removed, temporaryIDs)
     }
 
+    func testQuietRoutineNotifiesOnlyFailures() {
+        let notifier = Notifier()
+        notifier.notifyOnSuccess = { true }
+        var bodies: [String] = []
+        notifier.deliver = { request, _ in bodies.append(request.content.body) }
+        var routine = Routine(id: "sample", name: "Sample", workingDirectory: "/unused",
+                              schedule: "0 9 * * *", prompt: "Sample")
+        routine.quiet = true
+        var record = RunRecord(routineID: routine.id, trigger: .manual, harness: .codex,
+                               startedAt: Date(timeIntervalSince1970: 0), outcome: .succeeded)
+        notifier.runEnded(record, routine: routine)
+        XCTAssertTrue(bodies.isEmpty)
+        record.outcome = .failed(exitCode: 1)
+        notifier.runEnded(record, routine: routine)
+        XCTAssertEqual(bodies.count, 1)
+    }
+
     func testFailedDeliveryDoesNotScheduleRemoval() {
         let notifier = Notifier()
         var attempted = false

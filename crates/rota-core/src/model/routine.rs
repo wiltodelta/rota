@@ -28,6 +28,9 @@ pub struct Routine {
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_limit_minutes: Option<i64>,
+    /// A successful run posts no notification and is filed as read; failures still notify.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +60,7 @@ struct RawRoutine {
     prompt: String,
     time_limit_minutes: Option<i64>,
     timeout_minutes: Option<i64>,
+    quiet: Option<bool>,
     model: Option<String>,
     effort: Option<String>,
     #[serde(default, with = "opt_iso_timestamp")]
@@ -90,6 +94,7 @@ impl<'de> Deserialize<'de> for Routine {
             enabled: raw.enabled,
             prompt: raw.prompt,
             time_limit_minutes,
+            quiet: raw.quiet.unwrap_or(false),
             model: raw.model,
             effort: raw.effort,
             next_fire: raw.next_fire,
@@ -124,6 +129,7 @@ impl Routine {
             enabled,
             prompt: prompt.into(),
             time_limit_minutes: None,
+            quiet: false,
             model: None,
             effort: None,
             next_fire: None,

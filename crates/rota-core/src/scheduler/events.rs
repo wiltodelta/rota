@@ -144,7 +144,7 @@ impl Scheduler {
 
         // Take the live copy and leave `active` in one step: an edit racing this finish either
         // lands in the copy saved below or finds the session gone and writes nothing.
-        let (mut record, slept, late) = {
+        let (mut record, slept, late, quiet) = {
             let mut g = self.state.lock().unwrap();
             let Some(record) = g.active.remove(&run_id) else {
                 return;
@@ -154,10 +154,15 @@ impl Scheduler {
             g.run_starts.remove(&run_id);
             let slept = g.slept_through.remove(&run_id);
             let late = g.late_messages.remove(&run_id);
-            (record, slept, late)
+            let quiet = g.routines.iter().any(|r| r.id == routine_id && r.quiet);
+            (record, slept, late, quiet)
         };
         record.outcome = outcome.clone();
         record.ended_at = Some(self.now());
+        // A quiet routine's success needs no look: file it as read unless the agent asked for one.
+        if quiet && outcome == RunOutcome::Succeeded && record.attention.is_none() {
+            record.read_at = record.ended_at;
+        }
         self.save_record(&record);
 
         let unknown = record.needs_reconciliation == Some(true);

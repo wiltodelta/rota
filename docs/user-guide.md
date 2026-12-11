@@ -223,7 +223,12 @@
   harness supplies it; Antigravity reports confirmed launches.
 - **Notifications** when a run fails, times out or cannot start, and when a
   missed slot is skipped; click one to open its session or routine. Completed runs notify too if you ask for it. A routine
-  whose last five scheduled runs failed pauses itself and says so.
+  whose last five scheduled runs failed pauses itself and says so. Turn on
+  **Notify only on failure** for a routine you look at only when it breaks,
+  such as a health check or a data refresh: its completed runs post no
+  notification and arrive already read, so they stay out of the Unread filter
+  and the Dock badge. Its failures, questions and agent notices still notify
+  (`rota update <id> --quiet`, or `quiet` in the MCP routine tools).
   In System Settings > Notifications > Rota, select the **Persistent** alert
   style so questions and problems stay visible until dismissed. macOS applies
   this setting to the whole app. Rota removes informational notifications
