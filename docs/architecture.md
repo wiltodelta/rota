@@ -923,6 +923,9 @@ Sidebar routine names and session previews apply `interfaceFont(.body)` directly
 to their `Text`: the font inherited from the row wrapper does not reliably reach
 the primary label in a native sidebar list. Verify the rendered font family and
 size when checking zoom, not only the row's geometry.
+A session preview always reserves two lines (`lineLimit(2, reservesSpace: true)`):
+its text arrives and changes after the list measures the row, and the native
+sidebar never re-measures it, so a row whose preview grew would overlap the next.
 Chat typography multiplies its base dimensions by both the chat text scale and
 the same observable interface scale without rewriting either preference. No layer, bitmap or view
 transform enlarges an already rendered interface. Every hosted root, including

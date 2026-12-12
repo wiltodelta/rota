@@ -729,6 +729,11 @@ check_keyboard_session_keys() {
     for _ in {1..30}; do "$DRIVER" exists confirmDeleteSession || break; sleep 0.2; done
     if "$DRIVER" exists confirmDeleteSession; then fail 'Escape cancels Delete Session'; fi
     check "$DRIVER" exists "sidebarPreview-$keyboard_long"
+    preview="$("$DRIVER" bounds "sidebarPreview-$keyboard_alpha" | awk '{print $4}')"
+    caption="$("$DRIVER" bounds "sessionHarness-$keyboard_alpha" | awk '{print $4}')"
+    awk -v p="$preview" -v c="$caption" 'BEGIN { exit !(p > 1.6 * c) }' \
+        && pass 'sidebar preview reserves two lines' \
+        || fail "sidebar preview reserves two lines ($preview vs caption $caption)"
     "$DRIVER" select-in routineSidebar 'routineHarness-keyboard-running'
     "$DRIVER" focus routineSidebar
     "$DRIVER" key delete

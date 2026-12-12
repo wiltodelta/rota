@@ -241,7 +241,8 @@ private struct SessionRow: View {
                     .fontWeight(record.isUnread ? .semibold : .regular)
                     // Explicit, so an inactive window does not dim the preview below its captions.
                     .foregroundStyle(SidebarText.primary(onAccent: onAccent))
-                    .lineLimit(2)
+                    // Fixed height: the list never re-measures a row whose excerpt grows (docs/architecture.md).
+                    .lineLimit(2, reservesSpace: true)
                     .accessibilityIdentifier("sidebarPreview-" + record.id.uuidString)
                 Text(model.scheduler.routine(record.routineID)?.name ?? record.routineID)
                     .interfaceFont(.caption)
