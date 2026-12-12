@@ -261,12 +261,14 @@ impl CodexDaemonRun {
     }
 
     pub(super) fn fail(&self, result: Result<Value, JsonRpcError>, step: &str) {
-        let reason = match result {
-            Err(err) => err.message,
-            Ok(_) => "Malformed reply".to_string(),
+        // Codex refusing a step before the thread resumes means the thread never left its
+        // previous state, so there is nothing to reconcile; reconnecting would repeat the refusal.
+        let before_resume = matches!(step, "initialize" | "thread/unarchive" | "thread/resume");
+        let (reason, refused) = match result {
+            Err(err) => (err.message, before_resume && !err.connection_closed),
+            Ok(_) => ("Malformed reply".to_string(), false),
         };
-        let absent = step == "thread/resume" && reason.starts_with("no rollout found for thread id ");
-        self.finish(RunOutcome::LaunchFailed(format!("{step}: {reason}")), absent);
+        self.finish(RunOutcome::LaunchFailed(format!("{step}: {reason}")), refused);
         self.disconnect();
     }
 

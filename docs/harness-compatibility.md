@@ -77,7 +77,11 @@ cannot create another writer. A verified final network failure can still use
 Rota's existing bounded network-retry policy; that is a separate continuation
 shown as Continue in the chat.
 
-Codex enumerates turn history and attaches to its active turn. Grok loads its
+Codex enumerates turn history and attaches to its active turn. An error Codex returns before
+the thread resumes (`initialize`, `thread/unarchive`, `thread/resume`), such as a
+configuration it cannot load, is a verified final state: the
+thread never left its previous state, so the session ends as Could not start instead of
+retrying; only a connection that closes before the reply leaves the state unknown. Grok loads its
 native session, replays messages and checks running-prompt/background metadata.
 Local streams use private durable spools, wrapper exit files and leases. Screen
 sessions are adopted in place. Local Stop tracks process birth times and owned

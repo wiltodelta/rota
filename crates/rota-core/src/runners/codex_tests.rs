@@ -89,6 +89,7 @@ struct Harness {
     questions: Arc<Mutex<Vec<AgentQuestion>>>,
     resolved: Arc<Mutex<Vec<String>>>,
     undelivered: Arc<Mutex<Vec<String>>>,
+    reconciliations: Arc<Mutex<usize>>,
     finished: mpsc::Receiver<RunOutcome>,
     log: PathBuf,
 }
@@ -137,6 +138,9 @@ fn harness_with_recheck(
     let undelivered = Arc::new(Mutex::new(Vec::new()));
     let u = Arc::clone(&undelivered);
     events.undelivered = Arc::new(move |message| u.lock().unwrap().push(message));
+    let reconciliations = Arc::new(Mutex::new(0));
+    let rc = Arc::clone(&reconciliations);
+    events.reconciliation_required = Arc::new(move || *rc.lock().unwrap() += 1);
     let journal = RunJournal::new(File::create(&log).unwrap(), events, None, None);
     let spec = LaunchSpec {
         executable: "/usr/bin/false".into(),
@@ -165,6 +169,7 @@ fn harness_with_recheck(
         questions,
         resolved,
         undelivered,
+        reconciliations,
         finished,
         log,
     }
@@ -272,6 +277,29 @@ fn restoring_an_archived_session_does_not_deadlock_on_a_synchronous_reply() {
             "the resume is retried once after the archive is restored"
         );
     });
+}
+
+#[test]
+fn only_a_lost_connection_leaves_a_failed_resume_to_reconcile() {
+    for (refused, reconciliations) in [(true, 0), (false, 1)] {
+        let h = harness(Some("t1"), move |method, _| match method {
+            "thread/resume" if refused => Some(Err("failed to load configuration".into())),
+            _ => None,
+        });
+        h.attach(None);
+        if !refused {
+            h.transport.hang_up();
+        }
+        assert!(matches!(
+            h.finished.recv_timeout(Duration::from_secs(1)),
+            Ok(RunOutcome::LaunchFailed(_))
+        ));
+        assert_eq!(
+            *h.reconciliations.lock().unwrap(),
+            reconciliations,
+            "refused: {refused}"
+        );
+    }
 }
 
 #[test]
