@@ -235,24 +235,14 @@ private struct SessionRow: View {
                 .accessibilityElement()
                 .accessibilityLabel(record.statusTitle)
             }
-            VStack(alignment: .leading, spacing: metrics.points(1)) {
-                SessionPreviewText(record: record)
-                    .interfaceFont(.body)
-                    .fontWeight(record.isUnread ? .semibold : .regular)
-                    // Explicit, so an inactive window does not dim the preview below its captions.
-                    .foregroundStyle(SidebarText.primary(onAccent: onAccent))
-                    // Fixed height: the list never re-measures a row whose excerpt grows (docs/architecture.md).
-                    .lineLimit(2, reservesSpace: true)
-                    .accessibilityIdentifier("sidebarPreview-" + record.id.uuidString)
-                Text(model.scheduler.routine(record.routineID)?.name ?? record.routineID)
-                    .interfaceFont(.caption)
-                    .foregroundStyle(SidebarText.caption(onAccent: onAccent))
-                    .lineLimit(1)
-                Text(details)
-                    .interfaceFont(.caption)
-                    .foregroundStyle(SidebarText.caption(onAccent: onAccent))
-                    .lineLimit(1)
-                    .accessibilityIdentifier("sessionHarness-" + record.id.uuidString)
+            // Fixed height: the list never re-measures a row whose excerpt grows (docs/architecture.md).
+            // The hidden copy reserves a two-line preview, and the text is centered in it, so a one-line
+            // preview leaves no gap above its captions.
+            ZStack(alignment: .leading) {
+                lines(Text(verbatim: " ").lineLimit(2, reservesSpace: true))
+                    .hidden()
+                    .accessibilityHidden(true)
+                lines(SessionPreviewText(record: record).lineLimit(2))
             }
             Spacer(minLength: 0)
             if record.attention != nil {
@@ -271,6 +261,26 @@ private struct SessionRow: View {
             Divider()
             Button("Delete Session…", role: .destructive) { model.sessionToDelete = record }
                 .disabled(!model.scheduler.canDelete(record))
+        }
+    }
+
+    private func lines(_ preview: some View) -> some View {
+        VStack(alignment: .leading, spacing: metrics.points(1)) {
+            preview
+                .interfaceFont(.body)
+                .fontWeight(record.isUnread ? .semibold : .regular)
+                // Explicit, so an inactive window does not dim the preview below its captions.
+                .foregroundStyle(SidebarText.primary(onAccent: onAccent))
+                .accessibilityIdentifier("sidebarPreview-" + record.id.uuidString)
+            Text(verbatim: model.scheduler.routine(record.routineID)?.name ?? record.routineID)
+                .interfaceFont(.caption)
+                .foregroundStyle(SidebarText.caption(onAccent: onAccent))
+                .lineLimit(1)
+            Text(verbatim: details)
+                .interfaceFont(.caption)
+                .foregroundStyle(SidebarText.caption(onAccent: onAccent))
+                .lineLimit(1)
+                .accessibilityIdentifier("sessionHarness-" + record.id.uuidString)
         }
     }
 

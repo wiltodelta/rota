@@ -729,11 +729,21 @@ check_keyboard_session_keys() {
     for _ in {1..30}; do "$DRIVER" exists confirmDeleteSession || break; sleep 0.2; done
     if "$DRIVER" exists confirmDeleteSession; then fail 'Escape cancels Delete Session'; fi
     check "$DRIVER" exists "sidebarPreview-$keyboard_long"
-    preview="$("$DRIVER" bounds "sidebarPreview-$keyboard_alpha" | awk '{print $4}')"
-    caption="$("$DRIVER" bounds "sessionHarness-$keyboard_alpha" | awk '{print $4}')"
-    awk -v p="$preview" -v c="$caption" 'BEGIN { exit !(p > 1.6 * c) }' \
-        && pass 'sidebar preview reserves two lines' \
-        || fail "sidebar preview reserves two lines ($preview vs caption $caption)"
+    "$DRIVER" select-in routineSidebar "sidebarPreview-$keyboard_alpha"
+    read -r _ preview_y _ preview < <("$DRIVER" bounds "sidebarPreview-$keyboard_alpha")
+    read -r _ caption_y _ caption < <("$DRIVER" bounds "sessionHarness-$keyboard_alpha")
+    read -r _ next_y _ _ < <("$DRIVER" bounds "sidebarPreview-$keyboard_beta")
+    # The preview sits on its captions, and the row holds two preview lines even when one shows.
+    # Zoom can wrap the short preview, so the line height is halved when it spans two lines.
+    awk -v py="$preview_y" -v p="$preview" -v cy="$caption_y" -v c="$caption" \
+        'BEGIN { exit !(c > 0 && cy - (py + p) < 1.6 * c) }' \
+        && pass 'sidebar preview sits on its captions' \
+        || fail "sidebar preview sits on its captions (preview $preview_y+$preview, caption $caption_y+$caption)"
+    awk -v py="$preview_y" -v p="$preview" -v ny="$next_y" -v c="$caption" \
+        'BEGIN { line = (p < 1.6 * c) ? p : p / 2; d = ny - py; if (d < 0) d = -d
+                 exit !(c > 0 && d >= 2 * line + 2 * c) }' \
+        && pass 'sidebar session row reserves a two-line preview' \
+        || fail "sidebar session row reserves a two-line preview (rows $preview_y, $next_y; preview $preview)"
     "$DRIVER" select-in routineSidebar 'routineHarness-keyboard-running'
     "$DRIVER" focus routineSidebar
     "$DRIVER" key delete
