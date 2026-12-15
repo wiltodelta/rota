@@ -729,21 +729,32 @@ check_keyboard_session_keys() {
     for _ in {1..30}; do "$DRIVER" exists confirmDeleteSession || break; sleep 0.2; done
     if "$DRIVER" exists confirmDeleteSession; then fail 'Escape cancels Delete Session'; fi
     check "$DRIVER" exists "sidebarPreview-$keyboard_long"
+    # Rows follow their preview: a one-line excerpt sits on its captions and makes a shorter row than
+    # a two-line one. Measured at 100%, since the short excerpt wraps when zoomed.
+    # SidebarRowTilingTests covers the table misplacing rows, which cannot be provoked from here.
+    "$DRIVER" key command-zero
     "$DRIVER" select-in routineSidebar "sidebarPreview-$keyboard_alpha"
-    read -r _ preview_y _ preview < <("$DRIVER" bounds "sidebarPreview-$keyboard_alpha")
-    read -r _ caption_y _ caption < <("$DRIVER" bounds "sessionHarness-$keyboard_alpha")
-    read -r _ next_y _ _ < <("$DRIVER" bounds "sidebarPreview-$keyboard_beta")
-    # The preview sits on its captions, and the row holds two preview lines even when one shows.
-    # Zoom can wrap the short preview, so the line height is halved when it spans two lines.
-    awk -v py="$preview_y" -v p="$preview" -v cy="$caption_y" -v c="$caption" \
+    read -r _ short_y _ short_h < <("$DRIVER" bounds "sidebarPreview-$keyboard_alpha")
+    read -r _ short_caption_y _ caption < <("$DRIVER" bounds "sessionHarness-$keyboard_alpha")
+    read -r _ beta_y _ _ < <("$DRIVER" bounds "sidebarPreview-$keyboard_beta")
+    "$DRIVER" select-in routineSidebar "sidebarPreview-$keyboard_epsilon"
+    sleep 1
+    read -r _ grown_y _ grown_h < <("$DRIVER" bounds "sidebarPreview-$keyboard_delta")
+    read -r _ grown_caption_y _ _ < <("$DRIVER" bounds "sessionHarness-$keyboard_delta")
+    read -r _ epsilon_y _ _ < <("$DRIVER" bounds "sidebarPreview-$keyboard_epsilon")
+    awk -v py="$short_y" -v p="$short_h" -v cy="$short_caption_y" -v c="$caption" \
         'BEGIN { exit !(c > 0 && cy - (py + p) < 1.6 * c) }' \
         && pass 'sidebar preview sits on its captions' \
-        || fail "sidebar preview sits on its captions (preview $preview_y+$preview, caption $caption_y+$caption)"
-    awk -v py="$preview_y" -v p="$preview" -v ny="$next_y" -v c="$caption" \
-        'BEGIN { line = (p < 1.6 * c) ? p : p / 2; d = ny - py; if (d < 0) d = -d
-                 exit !(c > 0 && d >= 2 * line + 2 * c) }' \
-        && pass 'sidebar session row reserves a two-line preview' \
-        || fail "sidebar session row reserves a two-line preview (rows $preview_y, $next_y; preview $preview)"
+        || fail "sidebar preview sits on its captions (preview $short_y+$short_h, caption $short_caption_y+$caption)"
+    awk -v gh="$grown_h" -v gc="$grown_caption_y" -v ey="$epsilon_y" -v c="$caption" \
+        'BEGIN { exit !(c > 0 && gh > 1.6 * c && gc + c <= ey) }' \
+        && pass 'a two-line sidebar preview stays inside its row' \
+        || fail "a two-line sidebar preview stays inside its row (preview $grown_h, caption $grown_caption_y, next $epsilon_y)"
+    awk -v sy="$short_y" -v sh="$short_h" -v by="$beta_y" -v gy="$grown_y" -v ey="$epsilon_y" -v c="$caption" \
+        'BEGIN { exit !(c > 0 && sh < 1.6 * c && by - sy < ey - gy) }' \
+        && pass 'a one-line sidebar row is shorter than a two-line one' \
+        || fail "a one-line sidebar row is shorter than a two-line one (rows $short_y, $beta_y; $grown_y, $epsilon_y)"
+    for _ in 1 2 3; do "$DRIVER" key command-plus; done
     "$DRIVER" select-in routineSidebar 'routineHarness-keyboard-running'
     "$DRIVER" focus routineSidebar
     "$DRIVER" key delete

@@ -923,11 +923,14 @@ Sidebar routine names and session previews apply `interfaceFont(.body)` directly
 to their `Text`: the font inherited from the row wrapper does not reliably reach
 the primary label in a native sidebar list. Verify the rendered font family and
 size when checking zoom, not only the row's geometry.
-A session row always reserves a two-line preview: its text arrives and changes
-after the list measures the row, and the native sidebar never re-measures it, so
-a row whose preview grew would overlap the next. A hidden copy of the row's lines
-holds that height and the visible lines are centered in it, so a one-line preview
-stays next to its captions instead of leaving an empty line below it.
+A session row's height follows its preview, one or two lines, and the preview text
+arrives and changes after the row appears. The native table normally follows, but it
+has been seen growing a row while the rows below kept their old positions, so they
+overlapped, and it does not recover from that by itself. When a session row's content
+changes height, `SidebarSelectionScroller` calls `noteHeightOfRows` for the visible rows
+and puts each at its `rect(ofRow:)`, at once and again half a second later: with
+unchanged heights, `noteHeightOfRows` alone moves nothing. Clipping a row would not
+help, since its own frame is right. `SidebarRowTilingTests` recreates the misplaced rows.
 Chat typography multiplies its base dimensions by both the chat text scale and
 the same observable interface scale without rewriting either preference. No layer, bitmap or view
 transform enlarges an already rendered interface. Every hosted root, including

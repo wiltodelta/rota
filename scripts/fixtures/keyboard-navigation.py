@@ -30,7 +30,10 @@ for index, name in enumerate(("alpha", "beta", "gamma", "delta", "epsilon")):
             "logSize": size,
             "id": 0,
             "kind": "agent",
-            "text": "Keyboard sample " + name,
+            # Delta's excerpt wraps, so its row grows after "Loading last message…" is measured.
+            "text": "Keyboard sample "
+            + name
+            + (" with a longer last message that wraps onto a second line" if name == "delta" else ""),
             "complete": True,
         },
     ]
