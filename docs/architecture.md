@@ -340,8 +340,8 @@ flowchart LR
   interactive run in a computer-use project listed 27 `mcp__computer-use__`
   tools and answered `list_granted_applications`; Codex has its `computer-use`, `cua_repl` and
   `node_repl` plugins (Chrome through them); Grok has `playwright` from
-  Claude's user config. Claude and Grok reach native apps through the
-  `cua-driver` skill, whose grants belong to CuaDriver.app, not Rota.
+  Claude's user config. A CLI that a run starts to drive native apps
+  uses Rota's own macOS grants.
 - `ExecutableDiscovery` lists each agent CLI's installed copies: the PATH of a
   login shell started from an empty environment (an app opened from a terminal
   inherits that terminal's PATH, which put another tool's agent wrappers first
