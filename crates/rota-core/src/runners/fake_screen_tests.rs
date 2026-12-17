@@ -47,6 +47,9 @@ sleep {delay_secs}\n",
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // macOS can hold the first launch of a new executable for over a second, which would log
+        // the first call late. `commands` leaves this one out.
+        assert!(Command::new(&script).arg("-ls").status().unwrap().success());
         *TEST_EXECUTABLE.lock().unwrap() = Some(script.to_string_lossy().into_owned());
         Self {
             dir,
