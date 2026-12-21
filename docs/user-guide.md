@@ -2,6 +2,47 @@
 
 [Back to Rota](../README.md).
 
+## Start with a Shell command
+
+To check a Git project for whitespace errors each morning, press **Command-N**,
+choose the repository folder and select **Shell**. Use a repository with at
+least one commit. Enter this command in the routine editor.
+
+```sh
+git diff --check HEAD
+```
+
+Choose a daily schedule, save the routine and click **Run Now** to try it.
+Git checks staged and unstaged changes to tracked files. A clean check
+finishes with no output. If you added trailing spaces, Git can report a
+failure like this.
+
+```text
+README.md:12: trailing whitespace.
++See the installation guide.
+```
+
+Open the finished session to read the result. You can stop here. This check
+needs no agent CLI and uses no AI tokens. Other Shell commands can use tokens
+if they call an AI service themselves.
+
+### Ask about the result
+
+Two spaces at the end of a Markdown line can mark a hard line break.
+To investigate, choose an installed agent beside **Send** and enter
+the following question in **Ask an agent about this run**.
+
+> Is the line break on line 12 intentional? Check the surrounding paragraph.
+
+Send the question to start a separate agent session in the project folder.
+The agent uses your configured account.
+
+Rota attaches `run-context.md` with the routine name and ID, command, outcome,
+end of the output and path to the full log. Check the command and log for
+sensitive information before sending. If you need more detail, ask a follow-up
+in the discussion. Use the link in its header to return to the original run.
+The daily check still runs in Shell.
+
 ## Features
 
 - **One scheduler for every harness.** Pick Claude Code, Codex, Grok Build, Antigravity, Pi or
@@ -78,16 +119,16 @@
     recorded as interrupted, not continued in the background.
   - Shell commands run in a detached `screen` session; **Open in Terminal**
     attaches with `screen -r`, where you can type into the command or stop it.
-    Once the command ends, the field asks an agent about the run: pick Claude
+    Once the command ends, you can [ask about the result](#ask-about-the-result). Pick Claude
     Code, Codex, Grok Build, Antigravity or Pi beside Send (or from Session > Ask
     Agent About Run), and your message starts that agent's session in the
     routine's folder. The chat shows your message; the command, its result and
     the end of its output go along as an attached `run-context.md`. Rota opens
     the discussion, its header leads back to the Shell run, and the Shell session
-    keeps a button for each discussion above its field. The agent checks before
-    it changes anything, never reruns the command unless you ask, and changes the
-    routine's command (with `rota update`) or the script it calls only once you
-    agree. The model and effort pickers beside the agent set them independently,
+    keeps a button for each discussion above its field. Rota asks the agent to
+    investigate with read-only checks first, rerun the command only on request
+    and get your approval before editing the command with `rota update` or
+    editing the script. The model and effort pickers set them independently,
     from the lists its CLI reports, as in a routine; Rota remembers them per agent and
     falls back to the agent's default when it stops offering a choice. With no
     agent installed, the agent picker offers Agent Settings.

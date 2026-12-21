@@ -1,11 +1,14 @@
 # Rota
 
-**One place for your agent routines.**
+**Schedule agents, review results and continue the conversation**
 
-Schedule work across **Claude Code, Codex, Grok Build, Antigravity, Pi, and
-shell commands**. Read the results, answer questions, and continue conversations in
-one native macOS app. Choose the harness and model for each routine, and
-change them when another agent fits the job better.
+Run a code review every morning on your Mac. Open the finished review in
+Rota and ask about a finding, or answer a question that's holding up another
+run. Pick Claude Code, Codex, Grok Build, Antigravity or Pi for each routine.
+
+[Shell routines](docs/user-guide.md#start-with-a-shell-command) use no AI
+tokens unless the command itself calls AI. You can ask an agent about a
+finished run whenever you need help.
 
 [Download Rota](https://github.com/wiltodelta/rota/releases/latest) ·
 [Get started](#get-started) · [User guide](docs/user-guide.md) ·
@@ -16,12 +19,12 @@ by [Victor Kuznetsov](https://wiltodelta.com/)
 [![Glama MCP server](https://glama.ai/mcp/servers/wiltodelta/rota/badges/score.svg)](https://glama.ai/mcp/servers/wiltodelta/rota)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sessions-dark.png">
-  <img src="docs/screenshots/sessions-light.png" alt="Rota showing routines across five harnesses and a completed code review in the session chat." width="1064">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/questions-dark.png">
+  <img src="docs/screenshots/questions-light.png" alt="Claude Code has finished the daily code review. Codex is waiting for a choice between a short summary and a detailed weekly report with links." width="884">
 </picture>
 
-*The real app with synthetic routines and conversations. Screenshots follow
-your light or dark appearance.*
+*Claude Code finished the review. Pick a format and click Send Answer to
+let Codex finish the weekly report. Both sessions use sample data.*
 
 ## Why I built Rota
 
@@ -42,10 +45,10 @@ of why I use several harnesses in the first place.
 
 ## Choose the harness for the job
 
-A routine is a project folder, a prompt or project skill, and a schedule.
-Use it for a morning code review, a documentation check, a weekly report,
-or release notes. Shell routines run a command in the same way, without a
-model.
+Choose a project folder and a schedule. Give an agent a prompt or a project
+skill, or choose Shell to run a command. For example, schedule
+`git diff --check HEAD` to flag whitespace errors in your local changes.
+You can read the result in Rota without installing an agent.
 
 Pick the agent, model, and supported reasoning effort for each routine.
 Change them without rebuilding the schedule. Rota reads model choices from
@@ -71,23 +74,26 @@ files and keep working in the same conversation, while the agent runs or
 after it finishes. Older conversations can continue alongside newer sessions
 of the same routine.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sessions-dark.png">
+  <img src="docs/screenshots/sessions-light.png" alt="A completed Claude Code review recommends checking the export flow. The Continue this session field is below the result." width="1064" loading="lazy">
+</picture>
+
+*Ask "Which export cases should I test before merging?" in the same session.*
+
 If a session hits a usage limit, **Restart with…** lets you continue in another
 harness with the conversation as context. The same action is available for any
 finished agent session, without changing the routine's scheduled harness.
-Under a finished Shell session, ask the agent of your choice about the run: it
-reads the command's output, helps find the problem and, once you agree, fixes
-the routine's command or script.
+
+If the Shell check flags a line, open that run and ask an agent
+"Would trimming this line change the way the Markdown renders?"
+Rota starts a separate conversation in the project folder and attaches
+the command, result and last part of the output as `run-context.md`.
+The next scheduled check still runs in Shell.
 
 When an agent needs a decision, supported questions appear with their
 choices or input fields. The session stays marked as needing your reply
 until you answer it or explicitly cancel the request.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/questions-dark.png">
-  <img src="docs/screenshots/questions-light.png" alt="A Codex session waiting for a report-format decision, with a selected option and a Send Answer button." width="884" loading="lazy">
-</picture>
-
-*Questions stay with the work that prompted them.*
 
 Claude Code, Codex, Grok Build, Antigravity, and Pi sessions can also continue in Terminal.
 Rota follows the new activity while it stays open. Question forms,
@@ -106,9 +112,10 @@ turn off each original schedule before enabling its Rota copy.
 
 ## Get started
 
-You need **macOS 15 Sequoia or later, on Apple silicon**, and the agent CLIs
-you want to use, installed and signed in: `claude`, `codex`, `grok`, or `agy`.
-Shell routines need no agent CLI.
+You need **macOS 15 Sequoia or later, on Apple silicon**. You can
+[start with Shell](docs/user-guide.md#start-with-a-shell-command) right away.
+To schedule an agent or discuss a run, install and sign in to the CLI you
+want to use (`claude`, `codex`, `grok`, `agy` or `pi`).
 
 ```bash
 brew install --cask wiltodelta/tap/rota
@@ -118,7 +125,7 @@ Or download `Rota-vX.Y.Z-macOS.zip` from the
 [latest release](https://github.com/wiltodelta/rota/releases/latest), unzip it,
 and move **Rota.app** to `/Applications`.
 
-Open **Rota**, then check **Settings > Agents**. Rota finds CLIs on your login
+To check an agent, open **Settings > Agents**. Rota finds CLIs on your login
 shell's PATH and in common install locations; you can also choose an executable.
 
 To create a routine:
@@ -128,7 +135,8 @@ To create a routine:
    skill. For a Shell routine, enter the command.
 3. Choose a date and time for a one-time run, or pick a repetition. Repeating
    routines can end after a chosen number of scheduled runs. Custom repetition
-   accepts five-field cron. Choose a model, supported effort, and optional time limit.
+   accepts five-field cron. For an agent, choose a model and supported effort.
+   You can set a time limit for either kind of routine.
 4. Save. The routine runs on its schedule; **Run Now** starts it immediately.
 
 Rota lives in the menu bar and runs routines while the app is open. The
