@@ -254,7 +254,7 @@ impl Scheduler {
     }
 
     pub(crate) fn adopt_interrupted(&self, record: &RunRecord) -> bool {
-        let mode = record.launch_mode.unwrap_or_else(|| record.harness.launch_mode());
+        let mode = record.effective_launch_mode();
         self.adopt(record, mode, None)
     }
 

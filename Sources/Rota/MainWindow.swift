@@ -110,8 +110,11 @@ struct MainWindow: View {
             .accessibilityIdentifier("confirmDeleteSession")
         } message: { record in
             let date = record.startedAt.formatted(date: .abbreviated, time: .shortened)
-            Text("Permanently delete the session from \(date) and its logs? "
-                 + "The routine and the agent's own history stay unchanged.")
+            Text(record.isLost
+                 ? "Rota can't find the logs of the session from \(date), and its agent may still be working. "
+                    + "Once it is deleted, the routine can start a second agent beside it."
+                 : "Permanently delete the session from \(date) and its logs? "
+                    + "The routine and the agent's own history stay unchanged.")
         }
         .alert("Rota", isPresented: Binding(
             get: { model.scheduler.lastError != nil },

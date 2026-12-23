@@ -46,6 +46,8 @@ pub(crate) struct SchedulerState {
     pub active: HashMap<Uuid, RunRecord>,
     pub surviving_sessions: HashMap<Uuid, RunRecord>,
     pub reconciliation_retry: HashMap<Uuid, Timestamp>,
+    /// What each lost session last told the user, so its retries do not repeat it.
+    pub reconciliation_told: HashMap<Uuid, String>,
     pub slept_through: HashSet<Uuid>,
     pub pending_resumes: HashMap<Uuid, String>,
     pub pending_reruns: HashMap<String, RunTrigger>,
@@ -152,6 +154,7 @@ impl Scheduler {
                 active: HashMap::new(),
                 surviving_sessions: HashMap::new(),
                 reconciliation_retry: HashMap::new(),
+                reconciliation_told: HashMap::new(),
                 slept_through: HashSet::new(),
                 pending_resumes: HashMap::new(),
                 pending_reruns: HashMap::new(),
@@ -364,6 +367,7 @@ open Claude Code there once and trust it to run interactively, with computer use
         record.cli_version = None;
         record.server_version = None;
         record.needs_reconciliation = None;
+        record.logs_missing = None;
         record.execution_id = Some(launch_id);
 
         {

@@ -164,6 +164,9 @@ pub struct RunRecord {
     pub execution_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_reconciliation: Option<bool>,
+    /// The files reconnecting depends on are gone, so only the user can release the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logs_missing: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,6 +218,11 @@ pub struct RunRecord {
 }
 
 impl RunRecord {
+    /// How the session runs: the mode it was launched in, or its harness's default.
+    pub fn effective_launch_mode(&self) -> LaunchMode {
+        self.launch_mode.unwrap_or_else(|| self.harness.launch_mode())
+    }
+
     pub fn new(
         routine_id: impl Into<String>,
         trigger: RunTrigger,
@@ -233,6 +241,7 @@ impl RunRecord {
             server_version: None,
             execution_id: None,
             needs_reconciliation: None,
+            logs_missing: None,
             model: None,
             effort: None,
             reported_model: None,

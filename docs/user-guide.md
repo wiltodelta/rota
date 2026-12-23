@@ -169,6 +169,9 @@ The daily check still runs in Shell.
   Delete a finished session and its local logs with the trash button or
   **Delete Session…** in its context menu. Confirmation is required; the
   routine and the agent's own history stay unchanged.
+  If a session's log files disappear while it runs, it stays on **Reconnecting** and
+  its routine waits. Put the files back to reconnect, or delete the session: Rota
+  warns first that its agent may still be working.
 - **Schedule.** The calendar button in the toolbar shows the next seven days
   across all routines: a strip with a dot for each routine that runs that day
   (orange for a skipped slot), then each day's slots in order. A schedule that runs more than six times a day collapses into one

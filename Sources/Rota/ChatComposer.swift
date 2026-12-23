@@ -285,6 +285,9 @@ struct ChatComposer: View {
 
     /// Why there is no field.
     private var note: String? {
+        if record.isLost {
+            return "Rota can't find this session's logs. Put them back to reconnect, or delete the session."
+        }
         if record.needsReconciliation == true {
             return "Reconnecting to the session. Rota retries automatically "
                 + "and then sends any message that did not go through."

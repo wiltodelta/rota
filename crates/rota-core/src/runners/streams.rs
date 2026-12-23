@@ -198,6 +198,11 @@ impl DurableStream {
         }))
     }
 
+    /// Whether `restore` can follow this log's stream: its lease and spool are still on disk.
+    pub fn restorable(log: &Path) -> bool {
+        Self::restore(log).is_ok_and(|stream| stream.source.exists())
+    }
+
     pub fn write_input(&self, bytes: &[u8]) -> std::io::Result<()> {
         use std::io::Write;
         let mut g = self.stdin.lock().unwrap();

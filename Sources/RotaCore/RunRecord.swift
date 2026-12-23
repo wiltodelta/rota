@@ -57,6 +57,8 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     public var serverVersion: String?
     public var executionID: UUID?
     public var needsReconciliation: Bool?
+    /// The files Rota reconnects through are gone, so only the user can release the session.
+    public var logsMissing: Bool?
     /// Explicit model and effort requested when this session started; absent in old records or for CLI defaults.
     public var model: String?
     public var effort: String?
@@ -120,6 +122,9 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     /// Rota lost the connection to a native session that may still be working, and holds
     /// deletes, restarts and messages until it reconnects.
     public var isReconnecting: Bool { needsReconciliation == true && outcome != .running }
+
+    /// A lost session Rota cannot reconnect to unless its log files return; the user may delete it.
+    public var isLost: Bool { isReconnecting && logsMissing == true }
 
     /// A failure to show as one; a lost connection being retried is not.
     public var showsFailure: Bool { outcome.isFailure && !isReconnecting }

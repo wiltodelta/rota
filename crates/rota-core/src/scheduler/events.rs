@@ -170,6 +170,7 @@ impl Scheduler {
             self.reserve_unverified(&record);
             false
         } else {
+            self.state.lock().unwrap().reconciliation_told.remove(&run_id);
             self.recover(&record, slept)
         };
         Self::LOG.info(&format!("{routine_id} ended: {}", outcome.title()));

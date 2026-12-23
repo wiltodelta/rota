@@ -151,7 +151,8 @@ Continue it to ask again."
         let _ = std::fs::remove_file(self.file(routine_id));
     }
 
-    pub fn remove(&self, id: Uuid, routine_id: &str) -> Result<bool, HistoryDeletionError> {
+    /// `lost` also removes a session Rota cannot reconnect to.
+    pub fn remove(&self, id: Uuid, routine_id: &str, lost: bool) -> Result<bool, HistoryDeletionError> {
         let path = self.file(routine_id);
         let records = read_json_file::<Vec<RunRecord>>(&path)
             .map_err(HistoryDeletionError::Io)?
@@ -159,7 +160,7 @@ Continue it to ask again."
         let Some(record) = records.iter().find(|r| r.id == id) else {
             return Ok(false);
         };
-        if record.outcome == RunOutcome::Running || record.needs_reconciliation == Some(true) {
+        if record.outcome == RunOutcome::Running || (record.needs_reconciliation == Some(true) && !lost) {
             return Err(HistoryDeletionError::Running);
         }
         let retained: Vec<RunRecord> = records.iter().filter(|r| r.id != id).cloned().collect();

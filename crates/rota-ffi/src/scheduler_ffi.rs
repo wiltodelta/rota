@@ -233,6 +233,10 @@ fn dispatch_method(
             scheduler.delete_session(parse_uuid_field(params, "id")?)?;
             Ok(json!(true))
         }
+        "deleteLostSession" => {
+            scheduler.delete_lost_session(parse_uuid_field(params, "id")?)?;
+            Ok(json!(true))
+        }
         "runRoutine" => {
             let routine: Routine = take_field(params, "routine")?;
             let trigger: RunTrigger = match params.remove("trigger") {

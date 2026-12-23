@@ -125,7 +125,8 @@ struct SessionHeader: View {
             model.sessionToDelete = record
         }
         .labelStyle(.iconOnly)
-        .help(current.isReconnecting ? RunRecord.reconnectingHelp : "Delete this session and its logs")
+        .help(current.isReconnecting && !current.isLost
+              ? RunRecord.reconnectingHelp : "Delete this session and its logs")
         .disabled(!model.scheduler.canDelete(current))
         .accessibilityIdentifier("deleteSession")
     }

@@ -135,7 +135,7 @@ impl Scheduler {
         }
         drop(g);
         let mode = if running {
-            record.launch_mode.unwrap_or_else(|| record.harness.launch_mode())
+            record.effective_launch_mode()
         } else {
             record.harness.launch_mode()
         };
@@ -198,10 +198,30 @@ impl Scheduler {
     }
 
     pub fn delete_session(&self, session_id: Uuid) -> Result<(), String> {
+        self.remove_session(session_id, false)
+    }
+
+    /// Deletes a session whose log files are gone, once the user was warned that its agent may
+    /// still be working: its routine can run again beside that agent.
+    pub fn delete_lost_session(&self, session_id: Uuid) -> Result<(), String> {
+        self.remove_session(session_id, true)
+    }
+
+    fn remove_session(&self, session_id: Uuid, warned: bool) -> Result<(), String> {
         let Some(stored) = self.current_record(session_id) else {
             return Err("The session is no longer in history.".to_string());
         };
-        let refusal = if stored.outcome == RunOutcome::Running
+        let lost = stored.needs_reconciliation == Some(true)
+            && !self.is_session_active(session_id)
+            && Self::logs_missing(&stored);
+        let refusal = if lost && warned {
+            None
+        } else if lost {
+            Some(
+                "Rota lost this session's log files, and its agent may still be working. Put the \
+                 files back, or delete the session in the Rota window.",
+            )
+        } else if stored.outcome == RunOutcome::Running
             || stored.needs_reconciliation == Some(true)
             || self.is_session_active(session_id)
             || self.is_surviving_session(session_id)
@@ -223,11 +243,15 @@ impl Scheduler {
             return Err(msg);
         }
         match self.with_history_write(&stored.routine_id, || {
-            self.history.remove(session_id, &stored.routine_id)
+            self.history.remove(session_id, &stored.routine_id, lost)
         }) {
             Ok(true) => {
                 let mut g = self.state.lock().unwrap();
                 g.pending_resumes.remove(&session_id);
+                g.surviving_sessions.remove(&session_id);
+                g.reconciliation_retry.remove(&session_id);
+                g.reconciliation_told.remove(&session_id);
+                g.reconnect_messages.remove(&session_id);
                 g.invalidate_history(&stored.routine_id);
                 drop(g);
                 self.bump_revision();

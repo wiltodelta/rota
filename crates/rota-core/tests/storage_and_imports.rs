@@ -210,7 +210,7 @@ fn symlink_and_foreign_log_protections_prevent_unsafe_deletions_and_attachments(
     history.upsert(&foreign).unwrap();
 
     assert_eq!(
-        history.remove(foreign.id, "digest"),
+        history.remove(foreign.id, "digest", false),
         Err(HistoryDeletionError::ForeignLog)
     );
     assert!(outside.exists());

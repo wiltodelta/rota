@@ -1886,6 +1886,16 @@ notification, Failed filter or red status. Its disabled Delete and Restart
 controls say why. The ended run still counts toward pausing a routine after
 repeated failures.
 
+Each reason for a lost session is shown once, not on every retry. Claude stream,
+Antigravity and terminal sessions reconnect through files beside the log (the lease,
+and the spool for streams). When those are gone, Rota names the log folder and
+attempts nothing until they return: an app cleaner that removed an app with a
+similar name moved a routine's whole folder to the Trash while its agent worked
+(live, 2026-12-23). Such a session is marked `logsMissing`, and only the user can
+release its routine without the files: the app's Delete warns that the agent may
+still be working and calls `delete_lost_session`, while the CLI and MCP
+`delete-session` refuse. Files that returned meanwhile make the deletion refuse too.
+
 Recovery source IDs and native item IDs let new normalized logs replay missing
 output without appending known chunks again. Legacy journals lack these IDs;
 exact duplicate suppression cannot be promised for their first native replay.

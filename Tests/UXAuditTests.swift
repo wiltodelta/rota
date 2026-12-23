@@ -22,7 +22,11 @@ final class UXAuditTests: XCTestCase {
         record.needsReconciliation = true
         XCTAssertEqual(record.statusTitle, "Reconnecting")
         XCTAssertFalse(record.showsFailure)
+        XCTAssertFalse(record.isLost)
+        record.logsMissing = true
+        XCTAssertTrue(record.isLost)
         record.needsReconciliation = nil
+        XCTAssertFalse(record.isLost)
         XCTAssertEqual(record.statusTitle, "Interrupted")
         XCTAssertTrue(record.showsFailure)
     }

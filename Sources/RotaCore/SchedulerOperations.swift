@@ -230,16 +230,17 @@ extension Scheduler {
     }
 
     public func canDelete(_ record: RunRecord) -> Bool {
-        guard !isActive(record), !isSurvivingSession(record),
+        guard !isActive(record),
               let stored = records(for: record.routineID).first(where: { $0.id == record.id }) else {
             return false
         }
-        return stored.outcome != .running && stored.needsReconciliation != true
+        if stored.isLost { return true }
+        return !isSurvivingSession(record) && stored.outcome != .running && stored.needsReconciliation != true
     }
 
     @discardableResult
     public func deleteSession(_ record: RunRecord) -> Bool {
-        callRust("deleteSession", params: ["id": record.id.uuidString])
+        callRust(record.isLost ? "deleteLostSession" : "deleteSession", params: ["id": record.id.uuidString])
     }
 
     private func canStartFrom(_ record: RunRecord) -> Bool {
