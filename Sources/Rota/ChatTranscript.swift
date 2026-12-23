@@ -15,6 +15,8 @@ struct ChatTranscript: View {
     var hasEarlier = false
     var loadingEarlier = false
     var loadEarlier: () -> Void = {}
+    /// Whether the chat stays at its end as messages arrive, or the user is reading further up.
+    var followingChanged: (Bool) -> Void = { _ in }
     var questionDraft: QuestionDraft?
     var questionRevealRequest = 0
     var submitAnswer: ((QuestionAnswer) throws -> Void)?
@@ -173,6 +175,7 @@ struct ChatTranscript: View {
                 }
             }
             .onDisappear { viewport.cancel() }
+            .onChange(of: scroll.following, initial: true) { _, following in followingChanged(following) }
             .onChange(of: sending.count) { if scroll.following { scrollToEnd(proxy) } }
             .onAppear {
                 scroll.following = questionDraft == nil

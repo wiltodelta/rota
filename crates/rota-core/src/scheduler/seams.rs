@@ -28,6 +28,7 @@ pub struct SchedulerSnapshotMaps {
     pub surviving_sessions: HashMap<uuid::Uuid, RunRecord>,
     pub opening_terminals: Vec<uuid::Uuid>,
     pub run_starts: HashMap<uuid::Uuid, Timestamp>,
+    pub history_revisions: HashMap<String, u64>,
     pub last_error: Option<String>,
 }
 
@@ -106,6 +107,7 @@ impl Scheduler {
             surviving_sessions: g.surviving_sessions.clone(),
             opening_terminals: g.opening_terminals.iter().copied().collect(),
             run_starts: g.run_starts.clone(),
+            history_revisions: g.history_revisions.clone(),
             last_error: g.last_error.clone(),
         }
     }

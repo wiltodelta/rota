@@ -428,7 +428,8 @@ sessions finish before restarting that service.
 
 Rota keeps a bounded diagnostic journal in `~/Library/Logs/Rota/Diagnostics`.
 It records CPU, resident memory, main-queue delays and conversation read times,
-with the app version and numeric UI context. Message text, routine names and
-project paths are excluded. Nothing is uploaded. See
+with the app version and numeric UI context, and saves a stack sample of Rota's
+own code when the interface freezes for a few seconds. Message text, routine
+names and project paths are excluded. Nothing is uploaded. See
 [Local performance diagnostics](performance.md) for the event format,
 limitations and a collector for older installed builds.

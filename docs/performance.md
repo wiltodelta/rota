@@ -24,10 +24,17 @@ The journal records:
 - `main_thread_delay`: a main-queue probe that was answered late.
 - `main_thread_stall`: an outstanding probe, recorded before recovery. Its
   duration is a lower bound, so evidence remains if the app never responds.
+- `main_thread_stack`: a stack sample of a longer stall was saved beside the
+  journal as `stall-<time>.txt`.
 - `slow_transcript`: a slow read, with duration and item count. Periodic
   aggregates distinguish earlier-page requests and Shell reads.
 - `sleep`, `wake`, and `shutdown`: lifecycle boundaries. Sleep and wake discard
   pending probes and the CPU baseline so sleep is not counted as a UI stall.
+
+When a stall lasts, `StallStacks` runs `/usr/bin/sample` on Rota itself, because
+the journal shows how long a stall took and not where. Samples have a cooldown,
+only the newest few are kept, and the home-directory prefix is replaced with `~`.
+A stack contains function and library names, never conversation text.
 
 Intervals and thresholds live in `PerformanceDiagnostics`. An outstanding
 probe is never duplicated, even during a long hang. Main-queue availability

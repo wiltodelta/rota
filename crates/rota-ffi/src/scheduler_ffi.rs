@@ -125,6 +125,7 @@ fn build_snapshot(scheduler: &Scheduler) -> Value {
         "survivingSessions": serialize_record_map(maps.surviving_sessions),
         "openingTerminals": maps.opening_terminals.into_iter().map(uppercase_uuid).collect::<Vec<_>>(),
         "runStarts": starts_json,
+        "historyRevisions": maps.history_revisions,
         "lastError": maps.last_error,
     })
 }

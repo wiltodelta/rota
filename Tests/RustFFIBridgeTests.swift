@@ -70,7 +70,8 @@ final class RustFFIBridgeTests: XCTestCase {
         func emptySnapshot(revision: UInt64) -> [String: Any] {
             [
                 "revision": revision, "routines": [Any](), "active": [String: Any](),
-                "survivingSessions": [String: Any](), "openingTerminals": [Any](), "runStarts": [String: Any]()
+                "survivingSessions": [String: Any](), "openingTerminals": [Any](), "runStarts": [String: Any](),
+                "historyRevisions": [String: Any]()
             ]
         }
         scheduler.applySnapshotObject(emptySnapshot(revision: current - 1))

@@ -16,13 +16,15 @@ public extension RunNotifying {
     func sessionNotified(_ record: RunRecord?, routine: Routine?, title: String?, text: String, needsReply: Bool) {}
 }
 
-struct SchedulerSnapshotPayload: Decodable {
+struct SchedulerSnapshotPayload: Decodable, Sendable {
     var revision: UInt64
     var routines: [Routine]
     var active: [String: RunRecord]
     var survivingSessions: [String: RunRecord]
     var openingTerminals: [String]
     var runStarts: [String: Date]
+    /// Changes for a routine whenever its stored history does.
+    var historyRevisions: [String: UInt64]
     var lastError: String?
 }
 
@@ -60,10 +62,7 @@ public final class Scheduler {
     }
     public internal(set) var active: [UUID: RunRecord] = [:]
     public internal(set) var historyVersion = 0 {
-        didSet {
-            cachedHistory.removeAll(keepingCapacity: true)
-            cachedSessions = nil
-        }
+        didSet { cachedSessions = nil }
     }
     public var lastError: String? {
         didSet {
@@ -85,6 +84,7 @@ public final class Scheduler {
     @ObservationIgnored public let history: RunHistory
     @ObservationIgnored var cachedHistory: [String: [RunRecord]] = [:]
     @ObservationIgnored var cachedSessions: [RunRecord]?
+    @ObservationIgnored private var historyRevisions: [String: UInt64] = [:]
 
     @ObservationIgnored var survivingSessions: [UUID: RunRecord] = [:]
     @ObservationIgnored var openingTerminals: Set<UUID> = []
@@ -94,7 +94,9 @@ public final class Scheduler {
     @ObservationIgnored nonisolated(unsafe) private var callbackToken: UInt = 0
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored var lastAppliedRevision: UInt64 = 0
-    @ObservationIgnored private var refreshScheduled = false
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private var afterRefresh: [() -> Void] = []
     @ObservationIgnored private var suppressErrorSync = false
 
     public init(location: StorageLocation, launcher: RoutineLaunching) {
@@ -168,12 +170,67 @@ public final class Scheduler {
     }
 
     func refreshSnapshotFromRust() {
-        guard let handle,
-              let raw = FFIJSON.string(taking: rota_scheduler_snapshot(handle)),
-              let snap = try? FFIJSON.decoder.decode(SchedulerSnapshotPayload.self, from: Data(raw.utf8)) else {
+        guard let handle, let snap = Self.readSnapshot(handle) else { return }
+        applySnapshot(snap)
+    }
+
+    private nonisolated static func readSnapshot(_ handle: OpaquePointer) -> SchedulerSnapshotPayload? {
+        FFIJSON.string(taking: rota_scheduler_snapshot(handle)).flatMap {
+            try? FFIJSON.decoder.decode(SchedulerSnapshotPayload.self, from: Data($0.utf8))
+        }
+    }
+
+    /// Reads and decodes off the main thread, so a burst of session updates never holds up the
+    /// interface; changes that arrive meanwhile are read together once more. `then` runs once the
+    /// state is at least as new as this call.
+    private func scheduleRefresh(then: (() -> Void)? = nil) {
+        if let then { afterRefresh.append(then) }
+        guard !refreshing else {
+            refreshAgain = true
             return
         }
-        applySnapshot(snap)
+        refreshing = true
+        Task {
+            repeat {
+                refreshAgain = false
+                let ready = afterRefresh
+                afterRefresh = []
+                await refreshInBackground()
+                ready.forEach { $0() }
+            } while refreshAgain
+            refreshing = false
+        }
+    }
+
+    func refreshInBackground() async {
+        guard let handle else { return }
+        nonisolated(unsafe) let sendableHandle = handle
+        let history = history
+        let known = historyRevisions
+        let cached = Set(cachedHistory.keys)
+        let refreshed = await Task.detached(priority: .userInitiated) {
+            () -> (SchedulerSnapshotPayload, [String: [RunRecord]])? in
+            guard let snap = Self.readSnapshot(sendableHandle) else { return nil }
+            // Read after the snapshot, so the records are at least as new as its revisions.
+            var records: [String: [RunRecord]] = [:]
+            for (id, revision) in snap.historyRevisions where known[id] != revision && cached.contains(id) {
+                records[id] = history.records(for: id)
+            }
+            return (snap, records)
+        }.value
+        guard let (snap, records) = refreshed else { return }
+        applySnapshot(snap, records: records)
+    }
+
+    /// Drops the cached history of each changed or deleted routine, or replaces it with the
+    /// `records` already read for it.
+    private func updateHistory(_ snap: SchedulerSnapshotPayload, records: [String: [RunRecord]]) {
+        let revisions = snap.historyRevisions
+        let ids = Set(snap.routines.map(\.id))
+        for id in Array(cachedHistory.keys) where !ids.contains(id) || revisions[id] != historyRevisions[id] {
+            cachedHistory[id] = ids.contains(id) ? records[id] : nil
+        }
+        historyRevisions = revisions
     }
 
     private static func mapUUIDKeys<Value>(_ raw: [String: Value]) -> [UUID: Value] {
@@ -189,11 +246,12 @@ public final class Scheduler {
         applySnapshot(snap)
     }
 
-    private func applySnapshot(_ snap: SchedulerSnapshotPayload) {
+    private func applySnapshot(_ snap: SchedulerSnapshotPayload, records: [String: [RunRecord]] = [:]) {
         // A call's reply can arrive after a revision event already applied a newer snapshot.
         guard snap.revision >= lastAppliedRevision else { return }
         let revisionBumped = snap.revision != lastAppliedRevision
         lastAppliedRevision = snap.revision
+        updateHistory(snap, records: records)
         if routines != snap.routines { routines = snap.routines }
         let nextActive = Self.mapUUIDKeys(snap.active)
         if active != nextActive { active = nextActive }
@@ -214,22 +272,15 @@ public final class Scheduler {
                rev.revision <= lastAppliedRevision {
                 return
             }
-            guard !refreshScheduled else { return }
-            refreshScheduled = true
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.refreshScheduled = false
-                    self.refreshSnapshotFromRust()
-                }
+            scheduleRefresh()
+            return
+        }
+        scheduleRefresh { [weak self] in
+            guard let dict = (try? JSONSerialization.jsonObject(with: Data(payloadJSON.utf8))) as? [String: Any] else {
+                return
             }
-            return
+            self?.deliverNotificationEvent(kind: kind, dict: dict)
         }
-        refreshSnapshotFromRust()
-        guard let dict = (try? JSONSerialization.jsonObject(with: Data(payloadJSON.utf8))) as? [String: Any] else {
-            return
-        }
-        deliverNotificationEvent(kind: kind, dict: dict)
     }
 
     private func deliverNotificationEvent(kind: UInt32, dict: [String: Any]) {

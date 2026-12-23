@@ -8,6 +8,7 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.wiltodelta.rota.performance", qos: .utility)
     private var timer: DispatchSourceTimer?
     private var journal: PerformanceLog?
+    private var stacks: StallStacks?
     private var probes = PerformanceProbeState()
     private var resources: PerformanceResources?
     private var lastSample: TimeInterval = 0
@@ -26,6 +27,7 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
                 Self.log.error("Couldn't start local performance diagnostics: \(error, privacy: .private)")
                 return
             }
+            stacks = StallStacks(directory: directory)
             probes.setSleeping(false)
             resources = nil
             lastSample = 0
@@ -67,6 +69,12 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         let now = ProcessInfo.processInfo.systemUptime
         if let delay = probes.stalled(at: now) {
             write(PerformanceEvent(kind: .mainThreadStall, durationMs: delay * 1_000, context: context))
+        }
+        if probes.needsStack(at: now) {
+            stacks?.capture(at: now, on: queue) { [weak self] in
+                guard let self, self.journal != nil else { return }
+                self.write(PerformanceEvent(kind: .mainThreadStack, context: self.context))
+            }
         }
         if now - lastSample >= 10 {
             let next = PerformanceResources.current()

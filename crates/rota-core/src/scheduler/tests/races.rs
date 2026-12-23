@@ -155,3 +155,25 @@ fn deleting_a_session_whose_agent_outlived_it_names_the_cause() {
         "The session is no longer in history."
     );
 }
+
+#[test]
+fn only_the_changed_routine_gets_a_new_history_revision() {
+    let h = Harnessed::new();
+    h.routine("first", "0 9 * * *", Harness::Codex);
+    h.routine("second", "0 9 * * *", Harness::Codex);
+    h.sched.run_now("first").unwrap();
+    h.sched.run_now("second").unwrap();
+    let before = h.sched.snapshot_maps().history_revisions;
+
+    (h.launcher.events(0).finished)(RunOutcome::Succeeded);
+
+    let after = h.sched.snapshot_maps().history_revisions;
+    assert_ne!(after["first"], before["first"]);
+    assert_eq!(after["second"], before["second"]);
+
+    h.sched.invalidate_caches_and_bump();
+    assert_ne!(
+        h.sched.snapshot_maps().history_revisions["second"],
+        after["second"]
+    );
+}

@@ -13,6 +13,7 @@ struct SessionView: View {
     @State private var reader = TranscriptSessionReader()
     @State private var loadingEarlier = false
     @State private var pageRequest = 0
+    @State private var followingEnd = true
     /// Messages sent from this view that the session has not shown yet.
     @State private var outbox: [Outgoing] = []
     @State private var questionRevealRequest = 0
@@ -56,6 +57,7 @@ struct SessionView: View {
                                sending: outbox.filter { !$0.delivered(in: items) }.map(\.text),
                                structured: transcript.structured, hasEarlier: transcript.hasEarlier,
                                loadingEarlier: loadingEarlier, loadEarlier: loadEarlier,
+                               followingChanged: { followingEnd = $0 },
                                questionDraft: questionDraft, questionRevealRequest: questionRevealRequest,
                                submitAnswer: { try submitAnswer($0, questionID: questionID) })
             } else {
@@ -110,7 +112,9 @@ struct SessionView: View {
                 if let path = record.logPath {
                     let request = pageRequest
                     let next = await reader.read(log: URL(fileURLWithPath: path), shell: record.harness == .shell,
-                                           finished: !running)
+                                           finished: !running,
+                                           // A message still sending is matched against the loaded ones.
+                                           trimming: followingEnd && outbox.isEmpty)
                     guard !Task.isCancelled else { return }
                     if request == pageRequest, next != transcript { transcript = next }
                 } else if transcript == nil {

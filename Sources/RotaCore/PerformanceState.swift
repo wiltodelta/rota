@@ -43,6 +43,7 @@ struct PerformanceProbeState {
     private var sequence: UInt64 = 0
     private(set) var pending: Probe?
     private var reported = false
+    private var stackRequested = false
     private(set) var sleeping = false
     var maxDelay: TimeInterval = 0
 
@@ -52,7 +53,15 @@ struct PerformanceProbeState {
         let probe = Probe(id: sequence, sent: now)
         pending = probe
         reported = false
+        stackRequested = false
         return probe
+    }
+
+    /// True once per outstanding probe, when its stall is long enough to be worth a stack.
+    mutating func needsStack(at now: TimeInterval) -> Bool {
+        guard let pending, !stackRequested, !sleeping, now - pending.sent >= 2 else { return false }
+        stackRequested = true
+        return true
     }
 
     mutating func stalled(at now: TimeInterval) -> TimeInterval? {

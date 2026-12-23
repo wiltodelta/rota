@@ -65,6 +65,8 @@ pub(crate) struct SchedulerState {
     pub cached_sessions: Option<Vec<RunRecord>>,
     /// Advances on every history change, so a cache fill that started before it is dropped.
     pub cache_generation: u64,
+    /// The generation of each routine's last history change, so the app rereads only that file.
+    pub history_revisions: HashMap<String, u64>,
     /// Routines between their "already running" check and their entry in `active`, with the
     /// token of the launch that reserved each.
     pub launching: HashMap<String, Uuid>,
@@ -98,11 +100,17 @@ impl SchedulerState {
     pub(crate) fn invalidate_history(&mut self, routine_id: &str) {
         self.cached_history.remove(routine_id);
         self.invalidate_sessions();
+        self.history_revisions
+            .insert(routine_id.to_string(), self.cache_generation);
     }
 
     pub(crate) fn invalidate_all(&mut self) {
         self.cached_history.clear();
         self.invalidate_sessions();
+        for routine in &self.routines {
+            self.history_revisions
+                .insert(routine.id.clone(), self.cache_generation);
+        }
     }
 
     pub(crate) fn invalidate_sessions(&mut self) {
@@ -161,6 +169,7 @@ impl Scheduler {
                 cached_history: HashMap::new(),
                 cached_sessions: None,
                 cache_generation: 0,
+                history_revisions: HashMap::new(),
                 launching: HashMap::new(),
                 last_error: None,
                 executable_overrides: HashMap::new(),

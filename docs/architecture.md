@@ -664,8 +664,13 @@ flowchart LR
   `interrupted` at start.
 - UI history reads use `Scheduler.records(for:)` and `allRecords()`: decoded
   per-routine records and the sorted session list are reused between changes.
-  `historyVersion` invalidates both snapshots after record writes, deletion and
-  startup orphan recovery; routine changes invalidate the combined list.
+  Each snapshot from Rust carries `historyRevisions`, one number per routine that
+  changes with its stored history, and only the routines whose number changed are
+  read again. `historyVersion` still advances with every revision and invalidates
+  the combined list, as routine changes do. Every scheduler event reads the snapshot
+  and the changed histories off the main thread (`Scheduler.refreshInBackground`),
+  and a notification is delivered once that state has arrived;
+  rereading every history there on each session update froze the interface.
   `canDelete` also uses the display snapshot and checks the active run, so
   building a sidebar row's context menu does not decode its routine's history
   again. A native scrolling sample exposed this eager context-menu evaluation;
@@ -676,8 +681,9 @@ flowchart LR
   invalidation refreshes availability. `RunHistory` remains uncached for mutation
   guards, so deletion and replies still recheck stored state. `SessionView` uses the record supplied by
   `MainWindow` and the active copy instead of reading a history file in `body`.
-  Cold reads and writes remain synchronous; this avoids repeated work during UI
-  updates but does not establish a frame-rate or scrolling latency improvement.
+  Cold reads, and the replies to calls the interface makes, remain synchronous;
+  this avoids repeated work during UI updates but does not establish a frame-rate
+  or scrolling latency improvement.
   `ROTA_PERFORMANCE=1 swift test --filter HistoryPerformanceTests` measures
   repeated reads on synthetic history; scheduler tests count reads and verify
   invalidation rather than enforcing machine-dependent timing thresholds.
@@ -846,7 +852,12 @@ sees the loaded page. Starting the stack empty and inserting that page later can
 leave the viewport blank until scrolling or an Accessibility query forces layout.
 Loaded messages use `VStack`: lazy height estimates across session switches can
 leave rows unrendered or put the apparent end inside a tall message. The reader
-bounds the initial page; earlier pages are loaded explicitly. Subsequent refreshes
+bounds the initial page; earlier pages are loaded explicitly. `VStack` lays out every
+loaded message, so a session followed for hours would make each update slower: once
+the chat has gained `TranscriptSessionReader.growthLimit` items while it stays at its
+end, the reader opens again at the last page and Load Earlier Messages returns the
+rest. It never trims while the user reads further up or a sent message is still
+waiting to appear. Subsequent refreshes
 and earlier-page loads update the existing transcript view without resetting its
 reading position or disclosures.
 

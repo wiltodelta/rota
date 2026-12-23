@@ -20,6 +20,7 @@ struct PerformanceEvent: Codable {
     enum Kind: String, Codable {
         case launch, resources, sleep, wake, shutdown
         case mainThreadStall = "main_thread_stall"
+        case mainThreadStack = "main_thread_stack"
         case mainThreadDelay = "main_thread_delay"
         case slowTranscript = "slow_transcript"
     }

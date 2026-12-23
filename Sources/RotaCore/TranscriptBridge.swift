@@ -159,13 +159,30 @@ public final class RunJournal: @unchecked Sendable {
 }
 
 public actor TranscriptSessionReader {
-    private let box = ReaderBox(pageSize: 50, settleWrites: true)
+    /// Items a followed chat may gain before it opens again at its last page. The chat lays out
+    /// every loaded message, so each update of an ever-growing one costs more.
+    static let growthLimit = 150
+
+    private var box = TranscriptSessionReader.lastPage()
+    private var openedItems: Int?
+    private var loadedItems = 0
 
     public init() {}
 
-    public func read(log: URL, shell: Bool, finished: Bool, earlier: Bool = false) -> TranscriptSnapshot {
+    private static func lastPage() -> ReaderBox { ReaderBox(pageSize: 50, settleWrites: true) }
+
+    /// `trimming` lets a chat that grew past `growthLimit` drop its older messages, which Load
+    /// Earlier Messages brings back. Pass it only while the reader is at the end of the chat.
+    public func read(log: URL, shell: Bool, finished: Bool, earlier: Bool = false,
+                     trimming: Bool = false) -> TranscriptSnapshot {
         let started = ProcessInfo.processInfo.systemUptime
+        if trimming, !earlier, let openedItems, loadedItems - openedItems >= Self.growthLimit {
+            box = Self.lastPage()
+            self.openedItems = nil
+        }
         let snapshot = box.read(log: log, shell: shell, finished: finished, earlier: earlier)
+        loadedItems = snapshot.items.count
+        if openedItems == nil { openedItems = loadedItems }
         PerformanceDiagnostics.shared.recordTranscript(
             seconds: ProcessInfo.processInfo.systemUptime - started,
             items: snapshot.items.count,
