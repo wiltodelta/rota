@@ -23,6 +23,12 @@ pub enum NativeTranscriptEvent {
     State(TerminalState),
 }
 
+impl NativeTranscriptEvent {
+    pub fn is_user(&self) -> bool {
+        matches!(self, Self::Item(TranscriptItemKind::User, _))
+    }
+}
+
 pub struct NativeTranscript {
     pub url: PathBuf,
     pub since: Option<Timestamp>,
@@ -36,6 +42,19 @@ pub struct NativeTranscript {
 }
 
 impl NativeTranscript {
+    /// When a harness wrote a row: Claude, Codex and Pi in `timestamp`, Antigravity in
+    /// `created_at`, Grok in seconds with the exact time beside them.
+    pub fn row_time(row: &Value) -> Option<Timestamp> {
+        if let Some(micros) = row.get("timestamp_us").and_then(Value::as_i64) {
+            return Timestamp::from_microsecond(micros).ok();
+        }
+        let stamp = row.get("timestamp").or_else(|| row.get("created_at"))?;
+        match stamp.as_i64() {
+            Some(seconds) => Timestamp::from_second(seconds).ok(),
+            None => parse_iso_timestamp(stamp.as_str()?),
+        }
+    }
+
     pub fn open(
         url: PathBuf,
         harness: Harness,

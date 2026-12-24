@@ -144,6 +144,9 @@ The daily check still runs in Shell.
   terminal window returns the session to Rota once the agent waits for input: Rota
   ends the CLI and its composer continues the same session. While a turn is still in
   progress, **Open in Terminal** reconnects, and **Stop** ends the owned session.
+  A finished session you continue yourself, in the agent's own terminal or app, catches up
+  too: its new messages follow a **Continued outside Rota** note, within seconds in an open
+  chat and within about half a minute otherwise.
   Codex continuation also finds compressed and archived native sessions; Codex
   itself restores the writable journal while Rota follows new entries.
   Continuing an archived Codex session restores it from the archive first. Terminal

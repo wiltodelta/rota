@@ -86,6 +86,8 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     public var logPath: String?
     /// The harness session, for harnesses whose runs can be reopened to chat.
     public var sessionID: String?
+    /// Set once the conversation went on outside Rota after this run; how far Rota has read it.
+    public var nativeOffset: UInt64?
     /// The root request carried across harness restarts, so handoff prompts never nest.
     public var originalRequest: String?
     /// The Shell session this agent session was started to discuss.

@@ -238,7 +238,14 @@ impl Scheduler {
         {
             return false;
         }
-        let Some((mut reopened, spec)) = self.reopen(record, message) else {
+        // The launch reads past what was said outside Rota, so bring that in first.
+        let mut record = record.clone();
+        if self.sync_native(record.id)
+            && let Some(synced) = self.current_record(record.id)
+        {
+            record.configurations = synced.configurations;
+        }
+        let Some((mut reopened, spec)) = self.reopen(&record, message) else {
             return false;
         };
         reopened.reported_model = None;

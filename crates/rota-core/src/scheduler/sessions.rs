@@ -284,14 +284,4 @@ impl Scheduler {
     pub fn can_discuss(&self, record: &RunRecord) -> bool {
         record.harness == Harness::Shell && self.can_start_from(record)
     }
-
-    pub fn discussions_of(&self, shell_session_id: Uuid) -> Vec<RunRecord> {
-        let Some(shell) = self.current_record(shell_session_id) else {
-            return Vec::new();
-        };
-        self.records_for(&shell.routine_id)
-            .into_iter()
-            .filter(|r| r.discussed_session_id == Some(shell_session_id))
-            .collect()
-    }
 }

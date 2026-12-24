@@ -138,6 +138,7 @@ impl Scheduler {
         if !harness.is_agent() {
             return Err("Choose an agent harness to restart the session.".to_string());
         }
+        self.sync_native(session_id);
         let Some(stored) = self.current_record(session_id) else {
             return Err(format!("No session {session_id}."));
         };
@@ -294,6 +295,7 @@ The attached file has its command, output and how to change the routine; read it
     }
 
     pub fn continue_in_terminal(&self, session_id: Uuid) -> Result<RunRecord, String> {
+        self.sync_native(session_id);
         let Some(record) = self.current_record(session_id) else {
             return Err(format!("No session {session_id}."));
         };

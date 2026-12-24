@@ -21,8 +21,8 @@ pub use notifications::{NotificationPayload, NotificationUserEvent, SystemNotifi
 pub use power::{NetworkMonitorHandle, PowerEvent, SleepReading, SleepState, system_uptime_seconds};
 pub use prefs::{MemoryPreferences, PreferencesStore, standard_preferences};
 pub use process::{
-    OwnedProcess, owned_process_group, signal_pid_or_group, terminate_child, terminate_child_detached,
-    terminate_processes,
+    OwnedProcess, UnblockedSignals, owned_process_group, signal_pid_or_group, terminate_child,
+    terminate_child_detached, terminate_processes,
 };
 pub use sqlite::{ReadOnlySqlite, SqlValue};
 pub use system_info::{

@@ -255,6 +255,7 @@ pub unsafe extern "C" fn rota_core_call(method: *const c_char, params_json: *con
         Ok(m) => m,
         Err(e) => return err_envelope(e),
     };
+    let _signals = rota_platform::UnblockedSignals::begin();
     match dispatch_core(method_str, &mut map) {
         Ok(val) => ok_envelope(val),
         Err(err) => err_envelope(err),

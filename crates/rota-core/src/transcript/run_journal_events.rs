@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use crate::model::{
     AgentQuestion, QuestionAnswer, QuestionFieldKind, RunOutcome, SessionConfiguration, TerminalState,
 };
+use crate::runners::NativeTranscriptEvent;
 use crate::transcript::run_journal::{JournalInner, RunJournal};
 use crate::transcript::{
     MarkdownBlock, MarkdownImageReference, PlanStep, ToolOutput, Transcript, TranscriptItemKind,
@@ -49,6 +50,30 @@ impl RunJournal {
 
     pub fn undelivered(&self, message: &str) {
         (self.events.undelivered)(message.to_string());
+    }
+
+    /// Records one event of the harness's own history of this conversation.
+    pub(crate) fn native_event(&self, event: NativeTranscriptEvent) {
+        match event {
+            NativeTranscriptEvent::Item(kind, text) => {
+                self.record(kind, &text);
+                if kind == TranscriptItemKind::User {
+                    self.terminal_input();
+                }
+            }
+            NativeTranscriptEvent::Chunk {
+                text,
+                kind,
+                native_id,
+            } => self.text(&text, kind, native_id.as_deref()),
+            NativeTranscriptEvent::Configuration(configuration) => self.configure(configuration),
+            NativeTranscriptEvent::State(state) => {
+                if state == TerminalState::Waiting {
+                    self.end_text();
+                }
+                self.terminal_state(state);
+            }
+        }
     }
 
     pub fn terminal_input(&self) {

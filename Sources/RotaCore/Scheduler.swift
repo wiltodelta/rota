@@ -98,6 +98,12 @@ public final class Scheduler {
     @ObservationIgnored private var refreshAgain = false
     @ObservationIgnored private var afterRefresh: [() -> Void] = []
     @ObservationIgnored private var suppressErrorSync = false
+    /// What the user asked for, one call at a time and in the order they asked.
+    @ObservationIgnored let actions = DispatchQueue(label: "com.wiltodelta.rota.actions", qos: .userInitiated)
+    /// The periodic work, apart from `actions` so neither waits for the other.
+    @ObservationIgnored private let upkeep = DispatchQueue(label: "com.wiltodelta.rota.upkeep")
+    @ObservationIgnored private var starting: Task<Void, Never>?
+    @ObservationIgnored private var ticking = false
 
     public init(location: StorageLocation, launcher: RoutineLaunching) {
         history = RunHistory(location: location)
@@ -131,8 +137,17 @@ public final class Scheduler {
         }
     }
 
-    public func start() {
-        _ = callRust("start")
+    /// Recovers what the last launch left and begins the schedule, then calls `ready`.
+    public func start(ready: @escaping @MainActor () -> Void = {}) {
+        let recovery = perform("start")
+        starting = Task {
+            _ = await recovery.value
+            startTimer()
+            ready()
+        }
+    }
+
+    private func startTimer() {
         timer?.invalidate()
         let nextTimer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -142,15 +157,25 @@ public final class Scheduler {
     }
 
     public func tick() {
-        _ = callRust("tick")
+        // A slow check makes the next one late, never a second one beside it.
+        guard !ticking else { return }
+        ticking = true
+        let check = perform("tick", on: upkeep)
+        Task {
+            _ = await check.value
+            ticking = false
+        }
     }
 
     public func systemWillSleep() {
-        _ = callRust("systemWillSleep")
+        _ = try? callRustRaw("systemWillSleep")
     }
 
     public func networkBecameAvailable() {
-        _ = callRust("networkBecameAvailable")
+        Task {
+            await starting?.value
+            perform("networkBecameAvailable", on: upkeep)
+        }
     }
 
     func seamsDictionary() -> [String: Any] {
@@ -202,6 +227,13 @@ public final class Scheduler {
         }
     }
 
+    /// Returns once the state is at least as new as this call.
+    func refreshed() async {
+        await withCheckedContinuation { done in
+            scheduleRefresh { done.resume() }
+        }
+    }
+
     func refreshInBackground() async {
         guard let handle else { return }
         nonisolated(unsafe) let sendableHandle = handle
@@ -241,12 +273,7 @@ public final class Scheduler {
         return mapped
     }
 
-    func applySnapshotObject(_ obj: Any) {
-        guard let snap = try? FFIJSON.decode(SchedulerSnapshotPayload.self, from: obj) else { return }
-        applySnapshot(snap)
-    }
-
-    private func applySnapshot(_ snap: SchedulerSnapshotPayload, records: [String: [RunRecord]] = [:]) {
+    func applySnapshot(_ snap: SchedulerSnapshotPayload, records: [String: [RunRecord]] = [:]) {
         // A call's reply can arrive after a revision event already applied a newer snapshot.
         guard snap.revision >= lastAppliedRevision else { return }
         let revisionBumped = snap.revision != lastAppliedRevision

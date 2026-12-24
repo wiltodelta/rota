@@ -59,7 +59,7 @@ struct SessionView: View {
                                loadingEarlier: loadingEarlier, loadEarlier: loadEarlier,
                                followingChanged: { followingEnd = $0 },
                                questionDraft: questionDraft, questionRevealRequest: questionRevealRequest,
-                               submitAnswer: { try submitAnswer($0, questionID: questionID) })
+                               submitAnswer: { try await submitAnswer($0, questionID: questionID) })
             } else {
                 Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -81,9 +81,11 @@ struct SessionView: View {
                 .frame(maxWidth: metrics.points(760))
                 .frame(maxWidth: .infinity)
             }
-            ChatComposer(record: current) { text in
+            ChatComposer(record: current, sent: { text in
                 outbox.append(Outgoing(text: text, seen: Outgoing.count(text, in: items)))
-            }
+            }, refused: { text in
+                outbox.lastIndex { $0.text == text }.map { _ = outbox.remove(at: $0) }
+            })
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Session > Show Question and Load Earlier Messages.
@@ -123,6 +125,14 @@ struct SessionView: View {
                 try? await Task.sleep(for: .seconds(1))
             } while running && !Task.isCancelled
         }
+        // A finished conversation can go on in the harness's own terminal or app beside this window.
+        .task(id: running) {
+            guard !running, record.harness.isAgent else { return }
+            while !Task.isCancelled {
+                await model.scheduler.syncSession(record)
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
         // Open and finished: read. Each end while open is read too, even one the view never saw running,
         // but a history change alone does not undo Mark as Unread.
         .onChange(of: ReadKey(running: running, endedAt: record.endedAt), initial: true) {
@@ -130,9 +140,9 @@ struct SessionView: View {
         }
     }
 
-    private func submitAnswer(_ answer: QuestionAnswer, questionID: String?) throws {
+    private func submitAnswer(_ answer: QuestionAnswer, questionID: String?) async throws {
         guard let questionID else { throw ControlError("The question is no longer waiting for an answer.") }
-        try model.scheduler.answerQuestion(questionID, on: current, answer: answer)
+        try await model.scheduler.answerQuestion(questionID, on: current, answer: answer)
     }
 
     private func loadEarlier() {

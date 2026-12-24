@@ -1,39 +1,84 @@
 internal import CRotaFFI
 import Foundation
 
-extension Scheduler {
-    private func decodeSchedulerEnvelope(_ raw: String?, method: String) throws -> Any {
-        guard let raw,
-              let env = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any] else {
-            throw FFICallError(message: "Invalid FFI response for \(method).")
+/// A call's decoded reply, handed from the queue that made the call to the main actor.
+private struct CallReply: @unchecked Sendable {
+    let result: Result<Any, FFICallError>
+    /// Whether the call moved the core's state, which the interface then reads.
+    let changed: Bool
+
+    init(_ raw: String?, method: String) {
+        let envelope = raw.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+        changed = envelope?["changed"] != nil
+        if let envelope {
+            result = (envelope["error"] as? String).map { .failure(FFICallError(message: $0)) }
+                ?? .success(envelope["ok"] ?? NSNull())
+        } else {
+            result = .failure(FFICallError(message: "Invalid FFI response for \(method)."))
         }
-        if let snap = env["snapshot"] {
-            applySnapshotObject(snap)
-        }
-        if let err = env["error"] as? String {
-            throw FFICallError(message: err)
-        }
-        return env["ok"] ?? NSNull()
     }
 
+    init(calling method: String, params encoded: String, on handle: OpaquePointer) {
+        let raw = method.withCString { mPtr in
+            encoded.withCString { pPtr in
+                FFIJSON.string(taking: rota_scheduler_call(handle, mPtr, pPtr))
+            }
+        }
+        self.init(raw, method: method)
+    }
+}
+
+extension Scheduler {
+    /// Queues a call at once, so calls run in the order they were made, and never on the main
+    /// thread: the core may read long files, start processes or wait for a lock.
+    private func submit(_ method: String, params: [String: Any], on queue: DispatchQueue?) -> AsyncStream<CallReply> {
+        let (replies, reply) = AsyncStream.makeStream(of: CallReply.self)
+        guard let rawHandle = handle else {
+            reply.finish()
+            return replies
+        }
+        var fullParams = params
+        fullParams["seams"] = seamsDictionary()
+        let encoded = FFIJSON.encodeParams(fullParams)
+        nonisolated(unsafe) let handle = rawHandle
+        (queue ?? actions).async {
+            reply.yield(CallReply(calling: method, params: encoded, on: handle))
+            reply.finish()
+        }
+        return replies
+    }
+
+    /// The reply, once the interface shows what the call changed.
+    private func receive(_ replies: AsyncStream<CallReply>) async throws -> Any {
+        for await reply in replies {
+            if reply.changed { await refreshed() }
+            return try reply.result.get()
+        }
+        throw FFICallError(message: "Scheduler is unavailable.")
+    }
+
+    func callRustAsync(_ method: String, params: [String: Any] = [:],
+                       on queue: DispatchQueue? = nil) async throws -> Any {
+        try await receive(submit(method, params: params, on: queue))
+    }
+
+    /// Queues a call whose caller may wait for its success or ignore it.
+    @discardableResult
+    func perform(_ method: String, params: [String: Any] = [:], on queue: DispatchQueue? = nil) -> Task<Bool, Never> {
+        let replies = submit(method, params: params, on: queue)
+        return Task { (try? await receive(replies)) != nil }
+    }
+
+    /// Waits on the calling thread, so only for what the core answers from memory.
     func callRustRaw(_ method: String, params: [String: Any] = [:], includeSeams: Bool = true) throws -> Any {
         guard let handle else { throw FFICallError(message: "Scheduler is unavailable.") }
         var fullParams = params
         if includeSeams {
             fullParams["seams"] = seamsDictionary()
         }
-        let encoded = FFIJSON.encodeParams(fullParams)
-        let raw = method.withCString { mPtr in
-            encoded.withCString { pPtr in
-                FFIJSON.string(taking: rota_scheduler_call(handle, mPtr, pPtr))
-            }
-        }
-        return try decodeSchedulerEnvelope(raw, method: method)
-    }
-
-    @discardableResult
-    func callRust(_ method: String, params: [String: Any] = [:]) -> Bool {
-        (try? callRustRaw(method, params: params)) != nil
+        let reply = CallReply(calling: method, params: FFIJSON.encodeParams(fullParams), on: handle)
+        if reply.changed { refreshSnapshotFromRust() }
+        return try reply.result.get()
     }
 
     public func routine(_ id: String) -> Routine? {
@@ -41,46 +86,56 @@ extension Scheduler {
     }
 
     @discardableResult
-    public func save(_ routine: Routine) -> Bool {
-        guard let obj = FFIJSON.toJSONValue(routine) else { return false }
-        return callRust("saveRoutine", params: ["routine": obj])
+    public func save(_ routine: Routine) -> Task<Bool, Never> {
+        perform("saveRoutine", params: ["routine": FFIJSON.toJSONValue(routine) as Any])
     }
 
     @discardableResult
-    public func setEnabled(_ enabled: Bool, for id: String) -> Bool {
-        callRust("setEnabled", params: ["id": id, "enabled": enabled])
+    public func setEnabled(_ enabled: Bool, for id: String) -> Task<Bool, Never> {
+        // The switch moves at once; the core's state replaces this either way.
+        if let index = routines.firstIndex(where: { $0.id == id }) { routines[index].enabled = enabled }
+        let change = perform("setEnabled", params: ["id": id, "enabled": enabled])
+        return Task {
+            let changed = await change.value
+            if !changed { await refreshed() }
+            return changed
+        }
     }
 
     @discardableResult
-    public func delete(_ id: String) -> Bool {
-        callRust("deleteRoutine", params: ["id": id])
+    public func delete(_ id: String) -> Task<Bool, Never> {
+        perform("deleteRoutine", params: ["id": id])
     }
 
     @discardableResult
-    public func run(_ routine: Routine, trigger: RunTrigger) -> Bool {
-        guard let obj = FFIJSON.toJSONValue(routine),
-              let trig = FFIJSON.toJSONValue(trigger) else { return false }
-        return callRust("runRoutine", params: [
-            "routine": obj,
-            "trigger": trig
+    public func run(_ routine: Routine, trigger: RunTrigger) -> Task<Bool, Never> {
+        perform("runRoutine", params: [
+            "routine": FFIJSON.toJSONValue(routine) as Any,
+            "trigger": FFIJSON.toJSONValue(trigger) as Any
         ])
     }
 
     public func stop(_ routineID: String) {
-        _ = callRust("stopRoutine", params: ["id": routineID])
+        perform("stopRoutine", params: ["id": routineID])
     }
 
     public func stop(_ id: UUID) {
-        _ = callRust("stopSession", params: ["id": id.uuidString])
+        perform("stopSession", params: ["id": id.uuidString])
     }
 
     public func stopAll() {
-        _ = callRust("stopAll")
+        perform("stopAll")
     }
 
     @discardableResult
-    public func message(_ message: String, to record: RunRecord) -> Bool {
-        callRust("messageEncoded", params: ["id": record.id.uuidString, "message": message])
+    public func message(_ message: String, to record: RunRecord) -> Task<Bool, Never> {
+        perform("messageEncoded", params: ["id": record.id.uuidString, "message": message])
+    }
+
+    /// Brings in what was said in a finished session outside Rota.
+    public func syncSession(_ record: RunRecord) async {
+        _ = try? await callRustAsync("syncSession", params: ["id": record.id.uuidString],
+                                     on: .global(qos: .utility))
     }
 
     public func runStartedAt(_ record: RunRecord) -> Date? {
@@ -89,12 +144,13 @@ extension Scheduler {
 
     public func markRead(_ record: RunRecord) {
         guard record.isUnread else { return }
-        _ = callRust("markRead", params: ["id": record.id.uuidString])
+        perform("markRead", params: ["id": record.id.uuidString])
     }
 
-    public func markUnread(_ record: RunRecord) {
-        guard record.canMarkUnread else { return }
-        _ = callRust("markUnread", params: ["id": record.id.uuidString])
+    @discardableResult
+    public func markUnread(_ record: RunRecord) -> Task<Bool, Never> {
+        guard record.canMarkUnread else { return Task { false } }
+        return perform("markUnread", params: ["id": record.id.uuidString])
     }
 
     public var unreadCount: Int {
@@ -108,7 +164,7 @@ extension Scheduler {
     }
 
     public func dismissAttention(_ record: RunRecord) {
-        _ = callRust("dismissAttention", params: ["id": record.id.uuidString])
+        perform("dismissAttention", params: ["id": record.id.uuidString])
     }
 
     public func notify(
@@ -131,13 +187,12 @@ extension Scheduler {
         }
     }
 
-    public func answerQuestion(_ id: String, on record: RunRecord, answer: QuestionAnswer) throws {
-        guard let ansObj = FFIJSON.toJSONValue(answer) else { return }
+    public func answerQuestion(_ id: String, on record: RunRecord, answer: QuestionAnswer) async throws {
         do {
-            _ = try callRustRaw("answerQuestion", params: [
+            _ = try await callRustAsync("answerQuestion", params: [
                 "sessionID": record.id.uuidString,
                 "questionID": id,
-                "answer": ansObj
+                "answer": FFIJSON.toJSONValue(answer) as Any
             ])
         } catch let err as FFICallError {
             throw ControlError(err.message)
@@ -221,12 +276,11 @@ extension Scheduler {
         record.harness.isAgent && !isActive(record) && canMessage(record)
     }
 
-    @discardableResult
-    public func configure(_ record: RunRecord, model: String?, effort: String?) -> Bool {
+    public func configure(_ record: RunRecord, model: String?, effort: String?) {
         var params: [String: Any] = ["id": record.id.uuidString]
         if let model { params["model"] = model }
         if let effort { params["effort"] = effort }
-        return callRust("configureSession", params: params)
+        perform("configureSession", params: params)
     }
 
     public func canDelete(_ record: RunRecord) -> Bool {
@@ -239,8 +293,8 @@ extension Scheduler {
     }
 
     @discardableResult
-    public func deleteSession(_ record: RunRecord) -> Bool {
-        callRust(record.isLost ? "deleteLostSession" : "deleteSession", params: ["id": record.id.uuidString])
+    public func deleteSession(_ record: RunRecord) -> Task<Bool, Never> {
+        perform(record.isLost ? "deleteLostSession" : "deleteSession", params: ["id": record.id.uuidString])
     }
 
     private func canStartFrom(_ record: RunRecord) -> Bool {
@@ -251,22 +305,6 @@ extension Scheduler {
 
     public func canRestart(_ record: RunRecord) -> Bool {
         record.harness.isAgent && canStartFrom(record)
-    }
-
-    func callRustAsync(_ method: String, params: [String: Any] = [:]) async throws -> Any {
-        guard let rawHandle = handle else { throw FFICallError(message: "Scheduler is unavailable.") }
-        var fullParams = params
-        fullParams["seams"] = seamsDictionary()
-        let encoded = FFIJSON.encodeParams(fullParams)
-        nonisolated(unsafe) let sendableHandle = rawHandle
-        let raw = await Task.detached {
-            method.withCString { mPtr in
-                encoded.withCString { pPtr in
-                    FFIJSON.string(taking: rota_scheduler_call(sendableHandle, mPtr, pPtr))
-                }
-            }
-        }.value
-        return try decodeSchedulerEnvelope(raw, method: method)
     }
 
     public func restart(_ record: RunRecord, with harness: Harness) async -> RunRecord? {
@@ -282,9 +320,7 @@ extension Scheduler {
     }
 
     public func discussions(of record: RunRecord) -> [RunRecord] {
-        guard let raw = try? callRustRaw("discussions", params: ["id": record.id.uuidString], includeSeams: false),
-              let decoded = try? FFIJSON.decode([RunRecord].self, from: raw) else { return [] }
-        return decoded
+        records(for: record.routineID).filter { $0.discussedSessionID == record.id }
     }
 
     public func discuss(
@@ -305,14 +341,23 @@ extension Scheduler {
         return try? FFIJSON.decode(RunRecord.self, from: raw)
     }
 
-    public func terminalCommand(for record: RunRecord) -> (executable: String, arguments: [String])? {
-        guard let recObj = FFIJSON.toJSONValue(record),
-              let raw = try? callRustRaw("terminalCommand", params: ["record": recObj], includeSeams: false),
-              let dict = raw as? [String: Any],
-              let exe = dict["executable"] as? String,
-              let args = dict["arguments"] as? [String] else {
-            return nil
+    /// Whether Open in Terminal is worth offering; opening it finds out where the session is.
+    public func opensInTerminal(_ record: RunRecord) -> Bool {
+        if isSurvivingSession(record) { return true }
+        if let running = active[record.id] {
+            switch running.launchMode ?? running.harness.launchMode {
+            case .claudeInteractive, .screen, .terminal: return true
+            case .claudeStream, .codexDaemon, .grokACP, .antigravityStream, .piRPC: return false
+            }
         }
+        return record.harness.isAgent && record.sessionID != nil && !hasNativeConflict(record)
+    }
+
+    public func terminalCommand(for record: RunRecord) async -> (executable: String, arguments: [String])? {
+        guard let raw = try? await callRustAsync("terminalCommand", params: [
+            "record": FFIJSON.toJSONValue(record) as Any
+        ]) as? [String: Any], let exe = raw["executable"] as? String,
+              let args = raw["arguments"] as? [String] else { return nil }
         return (exe, args)
     }
 

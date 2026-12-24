@@ -1821,7 +1821,7 @@ PYTHON
     check "$DRIVER" choose routineHarness Shell
     "$DRIVER" exists sheetProblem && fail "a complete routine can be added" || pass "a complete routine can be added"
     "$DRIVER" press addRoutine; sleep 1
-    grep -q '"harness" : "shell"' "$SUPPORT/routines.json" && pass "saved as a shell routine" || fail "saved as a shell routine"
+    grep -q '"harness": "shell"' "$SUPPORT/routines.json" && pass "saved as a shell routine" || fail "saved as a shell routine"
     check "$DRIVER" exists runNow
 
     "$DRIVER" press runNow; sleep 3
@@ -1925,7 +1925,8 @@ PYTHON
     "$DRIVER" tree > "$OUT/$appearance-panel-tree.txt"
     grep -q "AXButton  UI check $appearance | Shell" "$OUT/$appearance-panel-tree.txt" \
         && pass "panel row is a button" || fail "panel row is a button"
-    "$DRIVER" press "UI check $appearance"
+    # The press closes the panel, which can take the row away before it answers; the title proves it.
+    "$DRIVER" press "UI check $appearance" || true
     wait_value mainWindowTitle "UI check $appearance" || fail "panel session title appears"
     "$DRIVER" tree > "$OUT/$appearance-panel-session-tree.txt"
     grep -q "AXWindow  UI check $appearance" "$OUT/$appearance-panel-session-tree.txt" \

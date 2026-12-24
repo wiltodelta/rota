@@ -131,7 +131,8 @@ Besides its runner, a new harness touches lists that nothing derives:
 - `Harness` and `LaunchMode` in Rust (`model/harness.rs`) and their Swift
   mirrors (`Harness.swift`, `HarnessCapabilities.swift`), with a decoding test
   in `Tests/HarnessCodingTests.swift`.
-- The launcher, model catalog, native transcript locator and decoder, service
+- The launcher, model catalog, native transcript locator, decoder and row time
+  (`NativeTranscript::row_time`, which finds turns made outside Rota), service
   probe (`scheduler/resilience.rs`) and MCP registration (`runners/discovery.rs`).
 - The harness names in `rota-cli` usage and MCP instructions and in
   `control/tool_catalog.rs`.

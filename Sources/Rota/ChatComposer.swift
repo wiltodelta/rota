@@ -13,6 +13,8 @@ struct ChatComposer: View {
     let record: RunRecord
     /// Called with each message sent, so the chat can show it until the session does.
     let sent: (String) -> Void
+    /// Called when a message shown that way did not go through.
+    let refused: (String) -> Void
     private var input: Binding<String> { model.draft(for: record) }
 
     private var text: String {
@@ -306,7 +308,12 @@ struct ChatComposer: View {
 
     private func send() {
         guard canSend else { return }
-        guard deliver(text.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments) else { return }
+        let (draft, files) = (text, attachments)
+        guard deliver(draft.trimmingCharacters(in: .whitespacesAndNewlines), attachments: files, refusal: {
+            // Back in front of whatever was typed meanwhile.
+            text = text.isEmpty ? draft : draft + "\n\n" + text
+            model.sessionAttachments[record.id] = files + attachments
+        }) else { return }
         text = ""
         model.sessionAttachments[record.id] = nil
     }
@@ -317,16 +324,20 @@ struct ChatComposer: View {
         deliver(reply.text, attachments: [])
     }
 
+    /// Shows the message at once and sends it in the background; false when it could not be prepared.
     @discardableResult
-    private func deliver(_ text: String, attachments: [ChatAttachment]) -> Bool {
+    private func deliver(_ text: String, attachments: [ChatAttachment], refusal: @escaping () -> Void = {}) -> Bool {
         do {
             let message = try ChatMessage(text: text, attachments: attachments).encoded()
-            guard model.scheduler.message(message, to: record) else {
-                attachmentError = "The session cannot take a message right now. Your draft is kept."
-                return false
-            }
-            sent(message)
             attachmentError = nil
+            sent(message)
+            let delivery = model.scheduler.message(message, to: record)
+            Task {
+                guard await !delivery.value else { return }
+                refused(message)
+                refusal()
+                attachmentError = "The session cannot take a message right now. Your draft is kept."
+            }
             return true
         } catch {
             attachmentError = "Could not prepare the message: \(error.localizedDescription)"

@@ -130,7 +130,9 @@ impl JournalPage {
     }
 }
 
-struct ReverseLines {
+/// Reads a file's lines from its end, each with the offset it starts at. The first one is what
+/// follows the last newline.
+pub(crate) struct ReverseLines {
     file: File,
     offset: u64,
     buffer: Vec<u8>,
@@ -141,7 +143,7 @@ struct ReverseLines {
 impl ReverseLines {
     const CHUNK: u64 = 32_768;
 
-    fn new(file: File, offset: u64) -> Self {
+    pub(crate) fn new(file: File, offset: u64) -> Self {
         Self {
             file,
             offset,
@@ -151,7 +153,7 @@ impl ReverseLines {
         }
     }
 
-    fn previous(&mut self) -> Result<Option<(u64, Vec<u8>)>, JournalError> {
+    pub(crate) fn previous(&mut self) -> Result<Option<(u64, Vec<u8>)>, JournalError> {
         if self.exhausted {
             return Ok(None);
         }

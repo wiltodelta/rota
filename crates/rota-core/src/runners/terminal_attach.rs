@@ -148,35 +148,17 @@ impl TerminalRun {
     }
 
     fn handle_event(&self, ev: NativeTranscriptEvent) {
-        match ev {
-            NativeTranscriptEvent::Item(kind, text) => {
-                self.journal.record(kind, &text);
-                if kind == TranscriptItemKind::User {
-                    self.journal.terminal_input();
-                }
-            }
-            NativeTranscriptEvent::Chunk {
-                text,
-                kind,
-                native_id,
-            } => {
-                self.journal.text(&text, kind, native_id.as_deref());
-            }
-            NativeTranscriptEvent::Configuration(cfg) => self.journal.configure(cfg),
+        let quit_now = match &ev {
             NativeTranscriptEvent::State(state) => {
-                let quit_now = {
-                    let mut g = self.state.lock().unwrap();
-                    g.waiting = state == TerminalState::Waiting;
-                    g.waiting && g.stop_reason.is_some()
-                };
-                if state == TerminalState::Waiting {
-                    self.journal.end_text();
-                }
-                self.journal.terminal_state(state);
-                if quit_now {
-                    self.quit_screen();
-                }
+                let mut g = self.state.lock().unwrap();
+                g.waiting = *state == TerminalState::Waiting;
+                g.waiting && g.stop_reason.is_some()
             }
+            _ => false,
+        };
+        self.journal.native_event(ev);
+        if quit_now {
+            self.quit_screen();
         }
     }
 

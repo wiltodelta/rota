@@ -18,19 +18,21 @@ final class PerformanceTests: XCTestCase {
     }
 
     /// Two routines with one finished, read session each.
-    private func scheduler(in folder: URL) throws -> (Scheduler, [RunRecord]) {
+    private func scheduler(in folder: URL) async throws -> (Scheduler, [RunRecord]) {
         let location = StorageLocation(root: folder, logs: folder.appendingPathComponent("Logs"))
         let scheduler = Scheduler(location: location, launcher: UnusedLauncher())
-        let records = try ["first", "second"].map { id in
-            XCTAssertTrue(scheduler.save(Routine(id: id, name: id, workingDirectory: folder.path,
-                                                 schedule: "0 9 * * *", harness: .shell, enabled: false,
-                                                 prompt: "true")))
+        var records: [RunRecord] = []
+        for id in ["first", "second"] {
+            let saved = await scheduler.save(Routine(id: id, name: id, workingDirectory: folder.path,
+                                                     schedule: "0 9 * * *", harness: .shell, enabled: false,
+                                                     prompt: "true")).value
+            XCTAssertTrue(saved)
             var record = RunRecord(routineID: id, trigger: .manual, harness: .shell,
                                    startedAt: Date().addingTimeInterval(-60),
                                    endedAt: Date().addingTimeInterval(-30), outcome: .succeeded)
             record.readAt = Date()
             try scheduler.history.upsert(record)
-            return record
+            records.append(record)
         }
         XCTAssertEqual(scheduler.allRecords().count, 2)
         return (scheduler, records)
@@ -42,12 +44,13 @@ final class PerformanceTests: XCTestCase {
                                                startedAt: Date(), endedAt: Date(), outcome: .succeeded))
     }
 
-    func testAChangeRereadsOnlyItsRoutinesHistory() throws {
-        let (scheduler, records) = try scheduler(in: temporaryFolder())
+    func testAChangeRereadsOnlyItsRoutinesHistory() async throws {
+        let (scheduler, records) = try await scheduler(in: temporaryFolder())
         try addHidden(to: "first", scheduler)
         try addHidden(to: "second", scheduler)
 
-        scheduler.markUnread(records[0])
+        let marked = await scheduler.markUnread(records[0]).value
+        XCTAssertTrue(marked)
 
         XCTAssertEqual(scheduler.records(for: "first").count, 2)
         XCTAssertEqual(scheduler.records(for: "second").count, 1, "an unchanged routine keeps its cached history")
@@ -56,7 +59,7 @@ final class PerformanceTests: XCTestCase {
 
     func testAChangeFromOutsideTheInterfaceArrives() async throws {
         let folder = try temporaryFolder()
-        let (scheduler, records) = try scheduler(in: folder)
+        let (scheduler, records) = try await scheduler(in: folder)
         let socket = folder.appendingPathComponent("rota.sock")
         let server = ControlServer(socket: socket, scheduler: scheduler)
         try server.start()
@@ -82,7 +85,7 @@ final class PerformanceTests: XCTestCase {
     }
 
     func testANotificationArrivesOnceItsStateHas() async throws {
-        let (scheduler, records) = try scheduler(in: temporaryFolder())
+        let (scheduler, records) = try await scheduler(in: temporaryFolder())
         let recorder = Recorder()
         scheduler.notifier = recorder
         let arrived = expectation(description: "the notification is delivered")
@@ -96,9 +99,30 @@ final class PerformanceTests: XCTestCase {
         await fulfillment(of: [arrived], timeout: 30)
     }
 
-    func testADeletedRoutineLeavesNoCachedHistory() throws {
-        let (scheduler, _) = try scheduler(in: temporaryFolder())
-        XCTAssertTrue(scheduler.delete("first"))
+    /// The core can be busy for seconds; the interface must stay free while it is.
+    func testABusyCoreNeverHoldsTheMainThread() async throws {
+        let (scheduler, records) = try await scheduler(in: temporaryFolder())
+        let busy = DispatchSemaphore(value: 0)
+        scheduler.actions.async { busy.wait() }
+
+        let marked = scheduler.markUnread(records[0])
+        let message = scheduler.message("Hello", to: records[0])
+        scheduler.stop("first")
+        scheduler.setEnabled(true, for: "first")
+        XCTAssertEqual(scheduler.routine("first")?.enabled, true, "the switch moves at once")
+        XCTAssertEqual(scheduler.current(records[0].id)?.isUnread, false, "nothing ran yet")
+
+        busy.signal()
+        let (unread, delivered) = await (marked.value, message.value)
+        XCTAssertTrue(unread)
+        XCTAssertFalse(delivered, "a shell session takes no message")
+        XCTAssertEqual(scheduler.current(records[0].id)?.isUnread, true)
+    }
+
+    func testADeletedRoutineLeavesNoCachedHistory() async throws {
+        let (scheduler, _) = try await scheduler(in: temporaryFolder())
+        let deleted = await scheduler.delete("first").value
+        XCTAssertTrue(deleted)
         XCTAssertNil(scheduler.cachedHistory["first"])
         XCTAssertNotNil(scheduler.cachedHistory["second"])
     }
@@ -126,6 +150,12 @@ final class PerformanceTests: XCTestCase {
         XCTAssertTrue(trimmed.hasEarlier)
         let earlier = await reader.read(log: log, shell: false, finished: false, earlier: true)
         XCTAssertEqual(earlier.items, Array(grown.items.suffix(100)))
+
+        let finished = await reader.read(log: log, shell: false, finished: true)
+        journal.record(.user, "Said outside Rota")
+        let continued = await reader.read(log: log, shell: false, finished: true)
+        XCTAssertEqual(continued.items.dropLast(), finished.items[...], "a finished chat keeps what it showed")
+        XCTAssertEqual(continued.items.last?.text, "Said outside Rota")
     }
 
     func testALongStallAsksForOneStack() throws {

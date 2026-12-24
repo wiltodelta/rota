@@ -3,6 +3,7 @@ pub mod events;
 pub mod handoff;
 mod launching;
 pub mod messaging;
+mod native_sync;
 pub mod notifier;
 mod persistence;
 pub mod questions;
@@ -94,6 +95,7 @@ pub struct Scheduler {
     /// One lock per routine serializing read-modify-write of its `runs/<routine>.json`; taken
     /// before `state`, never under it. The map's own lock is held only to look a lock up.
     pub(crate) history_write: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    pub(crate) native: native_sync::NativeSync,
     /// Serializes writes of `routines.json`; taken before `state`, never under it.
     pub(crate) routines_write: Mutex<()>,
 }
@@ -179,6 +181,7 @@ impl Scheduler {
                 command_path,
             }),
             history_write: Mutex::new(HashMap::new()),
+            native: native_sync::NativeSync::default(),
             routines_write: Mutex::new(()),
         }))
     }
@@ -368,9 +371,12 @@ open Claude Code there once and trust it to run interactively, with computer use
         record.server_version = None;
         record.needs_reconciliation = None;
         record.logs_missing = None;
+        record.native_offset = None;
         record.execution_id = Some(launch_id);
 
         {
+            // Only a reopened chat journal can be the one an import is writing.
+            let _native = (spec.resume.is_some() || spec.adopt).then(|| self.native.sources.lock().unwrap());
             let mut g = self.state.lock().unwrap();
             if g.active.contains_key(&id) {
                 return Err(StartError::Refused(format!(

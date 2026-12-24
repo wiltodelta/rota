@@ -270,32 +270,7 @@ impl Scheduler {
                 return false;
             }
             let prev = record.clone();
-            if let Some(model) = configuration.model {
-                if record.reported_model.as_deref() != Some(model.as_str()) {
-                    record.reported_model_title = None;
-                }
-                record.reported_model = Some(model);
-            }
-            if let Some(title) = configuration.model_title {
-                record.reported_model_title = Some(title);
-            }
-            if let Some(effort) = configuration.effort {
-                record.reported_effort = Some(effort);
-            }
-            if let Some(start) = configuration.from_item {
-                let mut marks: Vec<_> = record
-                    .configurations
-                    .clone()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|m| m.from_item != start)
-                    .collect();
-                let mark = record.reported_mark(start);
-                if marks.last().is_none_or(|last| !last.labels_like(&mark)) {
-                    marks.push(mark);
-                }
-                record.configurations = Some(marks);
-            }
+            record.apply_configuration(configuration);
             *record != prev
         });
     }

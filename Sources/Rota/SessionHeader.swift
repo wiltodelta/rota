@@ -107,7 +107,7 @@ struct SessionHeader: View {
             Button(interfaceTitle: "Stop", systemImage: "stop.fill") { model.scheduler.stop(record.id) }
                 .accessibilityIdentifier("stopSession")
         }
-        if model.scheduler.terminalCommand(for: record) != nil {
+        if model.scheduler.opensInTerminal(record) {
             Button(interfaceTitle: model.terminalTitle(record), systemImage: "terminal") {
                 model.openInTerminal(record)
             }

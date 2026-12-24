@@ -197,12 +197,15 @@ fn dispatch_method(
             scheduler.recover_orphans();
             scheduler.tick();
             scheduler.resume_pending();
+            scheduler.sync_native_in_background();
             Ok(json!(true))
         }
         "tick" => {
             scheduler.tick();
+            scheduler.sync_native_in_background();
             Ok(json!(true))
         }
+        "syncSession" => to_json(scheduler.sync_native(parse_uuid_field(params, "id")?)),
         "systemWillSleep" => {
             scheduler.system_will_sleep();
             Ok(json!(true))
@@ -316,7 +319,6 @@ fn dispatch_method(
                 opt_string(params, "effort"),
             )?)
         }
-        "discussions" => to_json(scheduler.discussions_of(parse_uuid_field(params, "id")?)),
         "terminalCommand" => {
             let rec: RunRecord = take_field(params, "record")?;
             Ok(match scheduler.terminal_command(&rec) {
@@ -407,9 +409,9 @@ pub unsafe extern "C" fn rota_scheduler_call(
         Ok(m) => m,
         Err(e) => return err_envelope(e),
     };
+    let _signals = rota_platform::UnblockedSignals::begin();
     let rev_before = h.scheduler.revision();
     let res = dispatch_method(&h.scheduler, method_str, &mut map);
-    let snap_opt = (h.scheduler.revision() != rev_before).then(|| build_snapshot(&h.scheduler));
     let mut envelope = Map::new();
     match res {
         Ok(val) => {
@@ -419,8 +421,8 @@ pub unsafe extern "C" fn rota_scheduler_call(
             envelope.insert("error".into(), Value::String(err));
         }
     }
-    if let Some(snap) = snap_opt {
-        envelope.insert("snapshot".into(), snap);
+    if h.scheduler.revision() != rev_before {
+        envelope.insert("changed".into(), json!(true));
     }
     into_c_string(Value::Object(envelope).to_string())
 }

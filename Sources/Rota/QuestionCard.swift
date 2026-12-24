@@ -7,7 +7,7 @@ struct QuestionCard: View {
     @Environment(\.interfaceScale) private var metrics
     @Bindable var draft: QuestionDraft
     private var question: AgentQuestion { draft.question }
-    let submit: (QuestionAnswer) throws -> Void
+    let submit: (QuestionAnswer) async throws -> Void
     @FocusState private var focusedField: String?
     @State private var buttonsFit = FirstFit()
 
@@ -155,7 +155,7 @@ struct QuestionCard: View {
         .accessibilityIdentifier("answerQuestion-" + action.id)
     }
 
-    private func send(_ action: String) { draft.send(action, submit: submit) }
+    private func send(_ action: String) { Task { await draft.send(action, submit: submit) } }
 
     @ViewBuilder
     private func fieldView(_ field: QuestionField) -> some View {

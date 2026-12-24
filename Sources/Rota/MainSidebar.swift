@@ -320,9 +320,17 @@ private struct RoutineDeleteConfirmation: ViewModifier {
             get: { routine != nil }, set: { if !$0 { routine = nil } }
         ), presenting: routine) { routine in
             Button("Delete", role: .destructive) {
-                guard model.scheduler.delete(routine.id) else { return }
+                // Leave the routine first, so the window never shows one that is gone.
+                let shown = model.selection
                 model.selection = nil
-                deleted()
+                let deletion = model.scheduler.delete(routine.id)
+                Task {
+                    if await deletion.value {
+                        deleted()
+                    } else if model.selection == nil {
+                        model.selection = shown
+                    }
+                }
             }
             .accessibilityIdentifier("confirmDeleteRoutine")
         } message: { _ in

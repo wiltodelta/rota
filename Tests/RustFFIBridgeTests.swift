@@ -48,7 +48,7 @@ final class RustFFIBridgeTests: XCTestCase {
         }
     }
 
-    func testOlderSnapshotNeverReplacesANewerOne() throws {
+    func testOlderSnapshotNeverReplacesANewerOne() async throws {
         let folder = URL(fileURLWithPath: "/tmp/rota-ffi-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -63,22 +63,23 @@ final class RustFFIBridgeTests: XCTestCase {
             enabled: false,
             prompt: "true"
         )
-        XCTAssertTrue(scheduler.save(routine))
+        let saved = await scheduler.save(routine).value
+        XCTAssertTrue(saved)
         let current = scheduler.lastAppliedRevision
         XCTAssertGreaterThan(current, 0)
 
-        func emptySnapshot(revision: UInt64) -> [String: Any] {
-            [
+        func emptySnapshot(revision: UInt64) throws -> SchedulerSnapshotPayload {
+            try FFIJSON.decode(SchedulerSnapshotPayload.self, from: [
                 "revision": revision, "routines": [Any](), "active": [String: Any](),
                 "survivingSessions": [String: Any](), "openingTerminals": [Any](), "runStarts": [String: Any](),
                 "historyRevisions": [String: Any]()
-            ]
+            ] as [String: Any])
         }
-        scheduler.applySnapshotObject(emptySnapshot(revision: current - 1))
+        scheduler.applySnapshot(try emptySnapshot(revision: current - 1))
         XCTAssertEqual(scheduler.routines.map(\.id), ["snapshot-order"])
         XCTAssertEqual(scheduler.lastAppliedRevision, current)
 
-        scheduler.applySnapshotObject(emptySnapshot(revision: current))
+        scheduler.applySnapshot(try emptySnapshot(revision: current))
         XCTAssertTrue(scheduler.routines.isEmpty)
     }
 
@@ -100,7 +101,8 @@ final class RustFFIBridgeTests: XCTestCase {
             enabled: true,
             prompt: "Summarize overnight runs."
         )
-        XCTAssertTrue(scheduler.save(routine))
+        let saved = await scheduler.save(routine).value
+        XCTAssertTrue(saved)
         XCTAssertEqual(scheduler.routines.map(\.id), ["morning-sync"])
         XCTAssertNotNil(scheduler.routines.first?.nextFire, "Rust scheduler must compute nextFire on save")
 
@@ -116,9 +118,11 @@ final class RustFFIBridgeTests: XCTestCase {
         }.value
         XCTAssertEqual(rowIDs, ["morning-sync"])
 
-        XCTAssertTrue(scheduler.setEnabled(false, for: "morning-sync"))
+        let paused = await scheduler.setEnabled(false, for: "morning-sync").value
+        XCTAssertTrue(paused)
         XCTAssertEqual(scheduler.routine("morning-sync")?.enabled, false)
-        XCTAssertTrue(scheduler.delete("morning-sync"))
+        let deleted = await scheduler.delete("morning-sync").value
+        XCTAssertTrue(deleted)
         XCTAssertTrue(scheduler.routines.isEmpty)
     }
 

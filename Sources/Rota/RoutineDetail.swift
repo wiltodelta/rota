@@ -88,8 +88,7 @@ struct RoutineDetail: View {
                         .accessibilityIdentifier("stopRoutine")
                 } else {
                     Button(interfaceTitle: "Run Now", systemImage: "play.fill") {
-                        model.scheduler.run(routine, trigger: .manual)
-                        model.selection = model.latest(of: routine.id)
+                        model.runNow(routine)
                     }
                     .accessibilityIdentifier("runNow")
                 }
@@ -149,8 +148,8 @@ struct EditRoutineSheet: View {
                 Button(interfaceTitle: "Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(interfaceTitle: "Save") {
-                    guard model.scheduler.save(draft) else { return }
-                    dismiss()
+                    let saving = model.scheduler.save(draft)
+                    Task { if await saving.value { dismiss() } }
                 }
                 .accessibilityIdentifier("saveRoutine")
                 .keyboardShortcut(.defaultAction)
@@ -162,5 +161,17 @@ struct EditRoutineSheet: View {
         .frame(width: metrics.sheetWidth(600))
         .frame(minHeight: 360, idealHeight: metrics.points(500))
         .routineDeleteConfirmation($confirmingDelete) { dismiss() }
+    }
+}
+
+extension AppModel {
+    /// Runs the routine now and opens its session, unless the user went elsewhere meanwhile.
+    func runNow(_ routine: Routine) {
+        let shown = selection
+        let launch = scheduler.run(routine, trigger: .manual)
+        Task {
+            _ = await launch.value
+            if selection == shown { selection = latest(of: routine.id) }
+        }
     }
 }

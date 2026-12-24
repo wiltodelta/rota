@@ -124,10 +124,20 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static CALLBACK_HITS: AtomicUsize = AtomicUsize::new(0);
+    static BLOCKED_IN_CALLBACK: AtomicUsize = AtomicUsize::new(0);
+
+    fn sigterm_blocked() -> bool {
+        unsafe {
+            let mut mask: libc::sigset_t = std::mem::zeroed();
+            libc::pthread_sigmask(libc::SIG_BLOCK, ptr::null(), &raw mut mask);
+            libc::sigismember(&raw const mask, libc::SIGTERM) == 1
+        }
+    }
 
     extern "C" fn record_event(_ctx: usize, kind: u32, _payload: *const c_char) {
         if kind == 1 {
             CALLBACK_HITS.fetch_add(1, Ordering::SeqCst);
+            BLOCKED_IN_CALLBACK.fetch_add(usize::from(sigterm_blocked()), Ordering::SeqCst);
         }
     }
 
@@ -159,17 +169,29 @@ mod tests {
             r#"{"routine":{"id":"daily-check","name":"Daily Check","workingDirectory":"/tmp","schedule":"0 9 * * *","repeats":true,"harness":"codex","enabled":true,"prompt":"Check status","scheduledRunCount":0}}"#,
         )
         .unwrap();
+        // The interface calls from a dispatch queue, whose threads block signals.
+        unsafe {
+            let mut term: libc::sigset_t = std::mem::zeroed();
+            libc::sigaddset(&raw mut term, libc::SIGTERM);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &raw const term, ptr::null_mut());
+        }
         let resp_ptr = unsafe { rota_scheduler_call(handle, method.as_ptr(), params.as_ptr()) };
         let resp_str = unsafe { CStr::from_ptr(resp_ptr).to_str().unwrap().to_owned() };
         unsafe { rota_string_free(resp_ptr) };
 
         let parsed: Value = serde_json::from_str(&resp_str).unwrap();
         assert_eq!(parsed["ok"]["id"], "daily-check");
-        assert_eq!(parsed["snapshot"]["routines"][0]["id"], "daily-check");
+        assert_eq!(parsed["changed"], true);
         assert!(
             CALLBACK_HITS.load(Ordering::SeqCst) >= 1,
             "saving a routine must notify the UI observer via RotaEventCallback"
         );
+        assert_eq!(
+            BLOCKED_IN_CALLBACK.load(Ordering::SeqCst),
+            0,
+            "an agent started by a call would ignore SIGTERM"
+        );
+        assert!(sigterm_blocked(), "the calling thread gets its signal mask back");
 
         unsafe { rota_scheduler_free(handle) };
         let _ = std::fs::remove_dir_all(&tmp);

@@ -1,5 +1,6 @@
 //! Regression tests for scheduler state shared between runner and control-socket threads.
 
+mod native_sync;
 mod races;
 mod reconnect;
 mod scheduling;

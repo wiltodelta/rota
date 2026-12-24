@@ -15,6 +15,7 @@ final class QuestionDraft {
     var focusRequest = 0
     private(set) var fieldIndex = 0
     var failure: String?
+    private(set) var sending = false
 
     init(question: AgentQuestion) { self.question = question }
 
@@ -62,7 +63,8 @@ final class QuestionDraft {
         let emptyCustom = customFields.contains {
             (other[$0] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        return !emptyCustom && question.validationMessage(.init(action: action, values: answer.values)) == nil
+        return !sending && !emptyCustom
+            && question.validationMessage(.init(action: action, values: answer.values)) == nil
     }
 
     func selectOther(_ selected: Bool, field: QuestionField) {
@@ -86,9 +88,12 @@ final class QuestionDraft {
         focusRequest += 1
     }
 
-    func send(_ action: String, submit: (QuestionAnswer) throws -> Void) {
+    func send(_ action: String, submit: (QuestionAnswer) async throws -> Void) async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
         do {
-            try submit(.init(action: action, values: answer.values))
+            try await submit(.init(action: action, values: answer.values))
             failure = nil
         } catch { failure = error.localizedDescription }
     }

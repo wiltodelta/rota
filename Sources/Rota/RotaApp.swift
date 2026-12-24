@@ -122,12 +122,10 @@ final class AppModel {
     }
 
     func deleteSession(_ record: RunRecord) {
-        let records = selection == .session(record.id)
-            ? sessionFilter.visibleRecords(scheduler.allRecords(), selection: selection) : []
-        guard scheduler.deleteSession(record) else { return }
-        sessionDrafts[record.id] = nil
-        sessionAttachments[record.id] = nil
-        if selection == .session(record.id) {
+        // Leave the session first, so the window never shows one that is gone.
+        let shown = selection
+        if shown == .session(record.id) {
+            let records = sessionFilter.visibleRecords(scheduler.allRecords(), selection: shown)
             let remaining = records.filter { $0.id != record.id }
             if remaining.isEmpty {
                 selection = .routine(record.routineID)
@@ -136,7 +134,18 @@ final class AppModel {
                 selection = .session(remaining[index].id)
             }
         }
+        let next = selection
+        let deletion = scheduler.deleteSession(record)
+        Task {
+            if await deletion.value {
+                sessionDrafts[record.id] = nil
+                sessionAttachments[record.id] = nil
+            } else if selection == next {
+                selection = shown
+            }
+        }
     }
+
     let settings = AppSettings()
     let schedule = SchedulePresentationState()
     let interfaceScale: InterfaceScaleSettings
@@ -232,8 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         Updater.shared.start()
         macState = MacState(scheduler: model.scheduler, settings: model.settings)
-        model.scheduler.start()
-        startControlServer()
+        // Commands wait until the last launch's sessions are recovered.
+        model.scheduler.start { [weak self] in self?.startControlServer() }
         if model.scheduler.routines.isEmpty { showMainWindow() }
         // Development hooks: open settings, or the panel, where a capture script can find them.
         if let pane = ProcessInfo.processInfo.environment["ROTA_OPEN_SETTINGS"] {

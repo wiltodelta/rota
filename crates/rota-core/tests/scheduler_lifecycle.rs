@@ -364,7 +364,6 @@ fn sleep_and_network_resilience_and_handoff_sessions() {
         .discuss_shell_session(sh.id, Harness::Codex, "Why did it say ok?", None, None)
         .unwrap();
     assert_eq!(disc.discussed_session_id, Some(sh.id));
-    assert_eq!(sched.discussions_of(sh.id).len(), 1);
     let (disc_sess, disc_fin) = {
         let events = launcher.events.lock().unwrap();
         let ev = events.last().unwrap();

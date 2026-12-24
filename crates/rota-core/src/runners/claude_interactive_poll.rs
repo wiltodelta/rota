@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::model::SessionConfiguration;
 use crate::runners::{ClaudeInteractiveRun, ClaudeTranscript, ScreenRun, StreamJsonFormatter};
-use crate::transcript::{Outgoing, TranscriptItemKind, TranscriptService};
+use crate::transcript::{Outgoing, TranscriptItemKind, TranscriptService, take_lines};
 
 impl ClaudeInteractiveRun {
     /// How long Claude may take to leave after `/exit` before its screen is quit.
@@ -114,15 +114,12 @@ impl ClaudeInteractiveRun {
         if buf.is_empty() {
             return;
         }
-        let mut lines = Vec::new();
-        {
+        let lines = {
             let mut g = self.state.lock().unwrap();
             g.offset += buf.len() as u64;
             g.partial.extend_from_slice(&buf);
-            while let Some(nl) = g.partial.iter().position(|&b| b == b'\n') {
-                lines.push(g.partial.drain(..=nl).take(nl).collect::<Vec<u8>>());
-            }
-        }
+            take_lines(&mut g.partial)
+        };
         for line in lines {
             self.handle_entry(&line);
         }

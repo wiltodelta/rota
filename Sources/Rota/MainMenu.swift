@@ -79,8 +79,7 @@ struct RoutineCommands: Commands {
             let canStop = selectedSession.map { model.scheduler.active[$0] != nil } ?? running
             Button("Run Now") {
                 guard let routine else { return }
-                model.scheduler.run(routine, trigger: .manual)
-                model.selection = model.latest(of: routine.id)
+                model.runNow(routine)
             }
             .keyboardShortcut("r")
             .disabled(routine == nil || running)
@@ -152,7 +151,7 @@ struct SessionCommands: Commands {
             .disabled(record.map { !model.scheduler.canDiscuss($0) } ?? true)
             Button(record.map(model.terminalTitle) ?? "Continue in Terminal") { record.map(model.openInTerminal) }
             .keyboardShortcut("t", modifiers: [.command, .shift])
-            .disabled(record.map { model.scheduler.terminalCommand(for: $0) == nil } ?? true)
+            .disabled(record.map { !model.scheduler.opensInTerminal($0) } ?? true)
             Button("Show Log in Finder") {
                 record.map(model.revealLog)
             }

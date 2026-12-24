@@ -13,13 +13,16 @@ enum ChatOpener {
             if !scheduler.isActive(record), !scheduler.isSurvivingSession(record) {
                 guard await scheduler.continueInTerminal(record) else { return }
             }
-            openAttached(record, workingDirectory: workingDirectory, scheduler: scheduler, terminal: terminal)
+            await openAttached(record, workingDirectory: workingDirectory, scheduler: scheduler, terminal: terminal)
         }
     }
 
     private static func openAttached(_ record: RunRecord, workingDirectory: String,
-                                     scheduler: Scheduler, terminal: String?) {
-        guard let (executable, arguments) = scheduler.terminalCommand(for: record) else { return }
+                                     scheduler: Scheduler, terminal: String?) async {
+        guard let (executable, arguments) = await scheduler.terminalCommand(for: record) else {
+            scheduler.lastError = "Could not open the terminal: the session is not in one now."
+            return
+        }
         let file = scheduler.history.terminalScript(for: record.id)
         let folder = file.deletingLastPathComponent()
         let command = ([executable] + arguments).map(shellQuote).joined(separator: " ")

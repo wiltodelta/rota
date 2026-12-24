@@ -11,6 +11,7 @@ pub mod turn_work;
 use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
+pub(crate) use journal::ReverseLines;
 pub use journal::{JournalError, JournalPage, TranscriptJournal, TranscriptRecord, TranscriptSnapshot};
 pub use markdown::{
     InlineSpan, MarkdownAlert, MarkdownBlock, MarkdownImageReference, parse_inline_spans,
@@ -25,6 +26,21 @@ pub use tool_output::{ToolOutput, ToolOutputKind, ToolOutputPart, ToolStep};
 pub use turn_work::{
     ChatRow, FileChangeTitle, Outgoing, PlanStep, PlanStepStatus, TranscriptOrder, TranscriptService, WorkRow,
 };
+
+/// Takes the complete lines out of `buffer` and leaves its unfinished tail, moving that tail once:
+/// draining line by line moves the rest of the buffer for each one, which took tens of seconds on
+/// a journal of a few megabytes.
+pub(crate) fn take_lines(buffer: &mut Vec<u8>) -> Vec<Vec<u8>> {
+    let Some(end) = buffer.iter().rposition(|&b| b == b'\n') else {
+        return Vec::new();
+    };
+    let tail = buffer.split_off(end + 1);
+    let complete = std::mem::replace(buffer, tail);
+    complete[..end]
+        .split(|&b| b == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

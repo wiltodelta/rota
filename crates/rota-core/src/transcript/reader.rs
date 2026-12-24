@@ -10,7 +10,7 @@ use crate::diagnostics::PerformanceDiagnostics;
 use crate::model::{Harness, RunOutcome, RunRecord};
 use crate::transcript::{
     JournalError, JournalPage, SessionPreview, Transcript, TranscriptItem, TranscriptItemKind,
-    TranscriptOrder, TranscriptRecord, TranscriptSnapshot,
+    TranscriptOrder, TranscriptRecord, TranscriptSnapshot, take_lines,
 };
 
 /// Incrementally replays `<log>.chat.jsonl` with optional reverse-chunk paging and 1-poll settle grace.
@@ -206,8 +206,7 @@ impl TranscriptReader {
         self.bytes_read += data.len();
         self.offset += data.len() as u64;
         self.pending.extend_from_slice(&data);
-        while let Some(nl) = self.pending.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=nl).take(nl).collect();
+        for line in take_lines(&mut self.pending) {
             match serde_json::from_slice::<TranscriptRecord>(&line)
                 .map_err(|_| JournalError::Unsupported)
                 .and_then(|rec| self.apply(rec))

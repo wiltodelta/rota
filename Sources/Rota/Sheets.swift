@@ -23,9 +23,12 @@ struct NewRoutineSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(interfaceTitle: "Add") {
                     if draft.name.isEmpty { draft.name = draft.id }
-                    guard model.scheduler.save(draft) else { return }
-                    model.selection = .routine(draft.id)
-                    dismiss()
+                    let (id, saving) = (draft.id, model.scheduler.save(draft))
+                    Task {
+                        guard await saving.value else { return }
+                        model.selection = .routine(id)
+                        dismiss()
+                    }
                 }
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("addRoutine")

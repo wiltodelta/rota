@@ -681,9 +681,22 @@ flowchart LR
   invalidation refreshes availability. `RunHistory` remains uncached for mutation
   guards, so deletion and replies still recheck stored state. `SessionView` uses the record supplied by
   `MainWindow` and the active copy instead of reading a history file in `body`.
-  Cold reads, and the replies to calls the interface makes, remain synchronous;
-  this avoids repeated work during UI updates but does not establish a frame-rate
-  or scrolling latency improvement.
+  The first read of each routine's history after launch remains synchronous.
+- What the user does (send, answer, run, stop, save, delete, mark) never waits on
+  the main thread: `Scheduler.perform` queues the call at once on one serial queue,
+  so calls keep the order they were made in, and returns a task a caller can await;
+  the task ends once the background refresh shows the change. The 30-second tick and
+  the network's return run on a second queue, one tick at a time, and both wait for
+  the launch recovery (`start`), as the control socket does. `callRustRaw` blocks its
+  caller and is left for what the core answers from memory (sleep, clearing an error).
+  A sent message shows as sending immediately; if the session refuses it, the draft
+  and its attachments return to the field. Sending once ran on the main thread and
+  reopened the chat journal there, and reading that journal moved its remaining bytes
+  for every line (`take_lines` now moves them once), so a reply to a long chat froze
+  the window for tens of seconds. Dispatch queues block signals on their threads and a
+  child inherits that, so each core call clears the mask (`UnblockedSignals`); without it
+  an agent ignores Stop's SIGTERM. `testABusyCoreNeverHoldsTheMainThread` holds the
+  queue and checks that the interface goes on.
   `ROTA_PERFORMANCE=1 swift test --filter HistoryPerformanceTests` measures
   repeated reads on synthetic history; scheduler tests count reads and verify
   invalidation rather than enforcing machine-dependent timing thresholds.
@@ -1144,6 +1157,24 @@ window-opening error must not stop work that has since continued elsewhere.
 Terminal-owned runs are excluded from
 automatic network/crash recovery, so an interactive prompt is never turned into
 an unattended continuation. Synchronization requires Rota to remain open.
+
+A finished conversation can also go on where Rota did not start it: `claude --resume`
+in any terminal, the Codex app, and so on. `scheduler/native_sync.rs` copies those turns
+in for every agent harness, reading the same native histories. After each tick a
+background thread compares the length of every finished session's native file with the
+last one read; an open finished chat checks its own every two seconds, and a reply from
+Rota, a restart, Continue in Terminal and `sessions.read` check first, so nothing said
+outside is skipped. The import starts at the first user message dated after `endedAt`:
+rows the harness writes after its own run are not a continuation. The status
+"Continued outside Rota" marks the place, `RunRecord.nativeOffset` keeps how far Rota has
+read until the next run clears it, and `updatedAt` takes the last row's time, so the
+session moves up without becoming unread. When several records share one native
+conversation, the most recently active follows it. A session without a chat journal, one
+Rota is reconnecting to and a conversation Codex has compressed are left alone, and a
+file that is not found is looked for again after five minutes. Rota copies complete rows only and
+never writes the native history.
+`NativeSync.sources` is held during an import and while a session that reopens its chat
+enters `active`, before every other lock, so a launch never opens a chat journal that is being written.
 `LiveTerminalTests` accepts an explicitly supplied disposable native session via
 `ROTA_TERMINAL_LIVE=1`, `ROTA_TERMINAL_HARNESS`, `ROTA_TERMINAL_SESSION` and
 `ROTA_TERMINAL_DIRECTORY` (optionally `ROTA_TERMINAL_CWD`). It attaches through a
@@ -1237,7 +1268,7 @@ Layout rules learned while measuring the narrowest window (820 pt):
   Sessions sort by `RunRecord.lastActivityAt`, newest activity first, and group by that day.
   `updatedAt` persists starts and continuations, sent messages, questions and answers,
   attention requests and terminal turn transitions; completion uses `endedAt`. Reading
-  or dismissing attention does not advance activity. Old records fall back to their
+  or dismissing attention does not advance activity, and turns made outside Rota do. Old records fall back to their
   completion or start. Equal activity dates use start time and UUID for a stable order.
   The sidebar time and routine navigation use activity too; original start times remain
   in session details and routine run history. Retention and scheduled-failure checks

@@ -152,7 +152,9 @@ struct ImportSheet: View {
                     .accessibilityIdentifier("importNotice")
                 Button(interfaceTitle: "Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(interfaceTitle: chosen.isEmpty ? "Import" : "Import \(chosen.count)", action: importChosen)
+                Button(interfaceTitle: chosen.isEmpty ? "Import" : "Import \(chosen.count)") {
+                    Task { await importChosen() }
+                }
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen.isEmpty)
                     .accessibilityIdentifier("confirmImport")
@@ -183,7 +185,7 @@ struct ImportSheet: View {
         }
     }
 
-    private func importChosen() {
+    private func importChosen() async {
         var first: String?
         for candidate in candidates where chosen.contains(candidate.id) && canImport(candidate) {
             guard var routine = RoutineImport.routineToImport(candidate, existing: model.scheduler.routines)
@@ -193,7 +195,7 @@ struct ImportSheet: View {
                 routine.model = nil
                 routine.effort = nil
             }
-            guard model.scheduler.save(routine) else { return }
+            guard await model.scheduler.save(routine).value else { return }
             first = first ?? routine.id
         }
         model.selection = first.map { .routine($0) }

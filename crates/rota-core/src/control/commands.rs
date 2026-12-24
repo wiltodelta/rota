@@ -110,7 +110,10 @@ impl Scheduler {
                 Value::Array(items)
             }
             ControlMethod::SessionsRead => {
-                let record = self.resolve_session(params)?;
+                let mut record = self.resolve_session(params)?;
+                if self.sync_native(record.id) {
+                    record = self.resolve_session(params)?;
+                }
                 let limit_i64 = opt_i64(params, "limit")?.unwrap_or(20_000).max(1);
                 let limit = usize::try_from(limit_i64).unwrap_or(usize::MAX);
                 let (log, truncated) = record.log_path.as_deref().map_or_else(

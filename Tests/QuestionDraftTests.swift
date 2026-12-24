@@ -78,16 +78,19 @@ final class QuestionDraftTests: XCTestCase {
         XCTAssertEqual(draft.currentField?.id, second.id)
     }
 
-    func testTypedFieldsRemainSpecializedAndSubmissionPreservesFailures() {
+    func testTypedFieldsRemainSpecializedAndSubmissionPreservesFailures() async {
         let secret = QuestionField(id: "token", title: "Token", kind: .secret)
         let number = QuestionField(id: "count", title: "Count", kind: .integer)
         let draft = QuestionDraft(question: .init(title: "Credentials", fields: [secret, number]))
         draft.other[secret.id] = "synthetic-secret"
         draft.other[number.id] = "3"
         var submitted: QuestionAnswer?
-        draft.send("accept") { submitted = $0 }
+        await draft.send("accept") {
+            submitted = $0
+            XCTAssertFalse(draft.canSubmit("accept"), "one answer at a time")
+        }
         XCTAssertEqual(submitted?.values[number.id], ["3"])
-        draft.send("accept") { _ in throw ControlError("Try again") }
+        await draft.send("accept") { _ in throw ControlError("Try again") }
         XCTAssertEqual(draft.failure, "Try again")
         XCTAssertEqual(draft.other[secret.id], "synthetic-secret")
     }

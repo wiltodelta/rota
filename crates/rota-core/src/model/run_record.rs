@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::model::serde_ext::{iso_timestamp, opt_iso_timestamp, opt_swift_uuid, swift_uuid, uppercase_uuid};
-use crate::model::{AgentQuestion, ConfigurationMark, Harness, LaunchMode};
+use crate::model::{AgentQuestion, ConfigurationMark, Harness, LaunchMode, SessionConfiguration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +195,10 @@ pub struct RunRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pub session_id: Option<String>,
+    /// How far Rota has read the harness's own history of a conversation continued outside Rota
+    /// after this run ended; absent until there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_offset: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_request: Option<String>,
     #[serde(
@@ -254,6 +258,7 @@ impl RunRecord {
             outcome,
             log_path: None,
             session_id: None,
+            native_offset: None,
             original_request: None,
             discussed_session_id: None,
             read_at: None,
@@ -375,6 +380,31 @@ impl RunRecord {
 
     pub fn can_mark_unread(&self) -> bool {
         self.is_finished_session() && !self.is_unread()
+    }
+
+    /// Shows the model and effort a session reported, from the item it named on.
+    pub(crate) fn apply_configuration(&mut self, configuration: SessionConfiguration) {
+        if let Some(model) = configuration.model {
+            if self.reported_model.as_deref() != Some(model.as_str()) {
+                self.reported_model_title = None;
+            }
+            self.reported_model = Some(model);
+        }
+        if let Some(title) = configuration.model_title {
+            self.reported_model_title = Some(title);
+        }
+        if let Some(effort) = configuration.effort {
+            self.reported_effort = Some(effort);
+        }
+        if let Some(start) = configuration.from_item {
+            let mut marks = self.configurations.take().unwrap_or_default();
+            marks.retain(|m| m.from_item != start);
+            let mark = self.reported_mark(start);
+            if marks.last().is_none_or(|last| !last.labels_like(&mark)) {
+                marks.push(mark);
+            }
+            self.configurations = Some(marks);
+        }
     }
 
     pub fn reported_mark(&self, from_start: usize) -> ConfigurationMark {

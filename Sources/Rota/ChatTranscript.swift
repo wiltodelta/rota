@@ -19,7 +19,7 @@ struct ChatTranscript: View {
     var followingChanged: (Bool) -> Void = { _ in }
     var questionDraft: QuestionDraft?
     var questionRevealRequest = 0
-    var submitAnswer: ((QuestionAnswer) throws -> Void)?
+    var submitAnswer: ((QuestionAnswer) async throws -> Void)?
     @State private var expandedTools: Set<Int> = []
     @State private var expandedChains: Set<Int> = []
     @State private var scroll = TranscriptScrollState()
@@ -458,7 +458,8 @@ private struct TurnFooter: View {
     var body: some View {
         HStack(spacing: metrics.points(10)) {
             // Capitalize legacy status text at the start of this clause.
-            Text([record.endedAt?.formatted(date: .omitted, time: .shortened),
+            let time = record.nativeOffset == nil ? record.endedAt : record.lastActivityAt
+            Text([time?.formatted(date: .omitted, time: .shortened),
                   record.isReconnecting ? record.statusTitle
                       : status.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? record.outcome.title]
                 .compactMap { $0 }.joined(separator: " \u{00B7} "))

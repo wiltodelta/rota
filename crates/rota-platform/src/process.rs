@@ -214,6 +214,34 @@ pub fn signal_pid_or_group(pid: i32, group: Option<i32>, sig: i32) {
     }
 }
 
+/// Lets the current thread take every signal until dropped. Dispatch queues block signals on their
+/// threads, and a process or thread started there inherits that, so an agent would ignore SIGTERM.
+pub struct UnblockedSignals {
+    previous: libc::sigset_t,
+}
+
+impl UnblockedSignals {
+    pub fn begin() -> Self {
+        // SAFETY: Both sets are initialized before use and belong to this frame.
+        unsafe {
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            let mut previous: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&raw mut none);
+            libc::pthread_sigmask(libc::SIG_SETMASK, &raw const none, &raw mut previous);
+            Self { previous }
+        }
+    }
+}
+
+impl Drop for UnblockedSignals {
+    fn drop(&mut self) {
+        // SAFETY: `previous` is the mask this thread had in `begin`.
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_SETMASK, &raw const self.previous, std::ptr::null_mut());
+        }
+    }
+}
+
 /// Ends a child the way `Process.terminate()` did, then reaps it: SIGTERM to its process group
 /// when it leads one (to the process alone otherwise), SIGKILL once `grace` passes, then `wait`.
 /// A child that already exited is only reaped, so a recycled PID is never signalled.
