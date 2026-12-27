@@ -1,8 +1,8 @@
 #!/bin/bash
 # Two-tier quality gate for Rota (Rust engine + SwiftUI/AppKit UI).
 # Modes:
-#   ./maintain.sh            fast commit gate (skips release Rust FFI rebuild when crates/ and Cargo.lock are untouched and librota_ffi.a exists; audits Cargo.lock only when changed)
-#   ./maintain.sh --release  full release gate (or GATE_RELEASE=1): always rebuilds release Rust FFI and runs fix-aware Cargo.lock audit
+#   ./maintain.sh            fast commit gate (skips Rust rebuild/tests when crates/ and Cargo.* untouched and librota_ffi.a exists; skips release .app bundle; audits Cargo.lock only when changed)
+#   ./maintain.sh --release  full release gate (or GATE_RELEASE=1): rebuilds release Rust FFI, builds release .app bundle, and runs fix-aware Cargo.lock audit
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -63,29 +63,33 @@ if fixable:
 PY
 }
 
-cargo fmt --all
-cargo fmt --all -- --check
-
-OVER_LIMIT="$(find crates -name '*.rs' -print0 | xargs -0 wc -l | awk '$2 != "total" && $1 > 500 {print}')"
-if [[ -n "$OVER_LIMIT" ]]; then
-    echo "error: Rust source files exceed 500-line limit:" >&2
-    echo "$OVER_LIMIT" >&2
-    exit 1
-fi
-
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-
 rust_changed=0
-if ! git diff --quiet HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null; then
+if ! git diff --quiet HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null \
+   || [ -n "$(git ls-files --others --exclude-standard -- crates Cargo.toml Cargo.lock 2>/dev/null || true)" ]; then
+  rust_changed=1
+elif [ -f target/swift-ffi/librota_ffi.a ] \
+   && [ -n "$(find crates Cargo.toml Cargo.lock -newer target/swift-ffi/librota_ffi.a -print -quit 2>/dev/null || true)" ]; then
   rust_changed=1
 fi
 if [ "$MODE" = "release" ] || [ ! -f target/swift-ffi/librota_ffi.a ] || [ "$rust_changed" -eq 1 ]; then
+  cargo fmt --all
+  cargo fmt --all -- --check
+
+  OVER_LIMIT="$(find crates -name '*.rs' -print0 | xargs -0 wc -l | awk '$2 != "total" && $1 > 500 {print}')"
+  if [[ -n "$OVER_LIMIT" ]]; then
+      echo "error: Rust source files exceed 500-line limit:" >&2
+      echo "$OVER_LIMIT" >&2
+      exit 1
+  fi
+
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo test --workspace
+
   cargo build --release --target aarch64-apple-darwin -p rota-ffi
   mkdir -p target/swift-ffi
   cp target/aarch64-apple-darwin/release/librota_ffi.a target/swift-ffi/librota_ffi.a
 else
-  echo "Skipping release Rust FFI rebuild (crates/ and Cargo.lock unchanged and librota_ffi.a exists; use --release for full rebuild)"
+  echo "Skipping Rust checks and FFI rebuild (crates/ and Cargo.* unchanged and librota_ffi.a exists; use --release for full run)"
 fi
 
 swiftlint lint --fix
@@ -93,7 +97,12 @@ swiftlint lint --strict --quiet
 
 swift test --disable-automatic-resolution
 python3 -B -m unittest discover -s scripts/tests -v
-./create-app.sh
+
+if [ "$MODE" = "release" ]; then
+  ./create-app.sh
+else
+  echo "Skipping release .app bundle build (use --release or GATE_RELEASE=1 for ./create-app.sh)"
+fi
 
 cargo_lock_changed=0
 if ! git diff --quiet HEAD -- Cargo.lock 2>/dev/null; then

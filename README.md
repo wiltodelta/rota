@@ -224,7 +224,7 @@ app (`Rota`), verifies the macOS 26 SDK stamp, embeds `Sparkle.framework`, and s
 its own bundle identity and data folder, separate from the installed release. It
 uses Developer ID when available, with ad hoc signing as a fallback.
 
-Run `bash maintain.sh` for `rustfmt`, `clippy`, `osv-scanner`, `swiftlint`, Rust and Swift tests, and the signed bundle build.
+Run `bash maintain.sh` for `swiftlint` and Swift/Python tests (plus `rustfmt`, `clippy`, and Rust tests when `crates/` or `Cargo.*` changed); pass `--release` (or `GATE_RELEASE=1`) to also run `osv-scanner` and build the signed bundle.
 `scripts/ui-check.sh` checks the interface in both appearances at the minimum
 window width; its optional `--live` mode uses a real Codex session.
 `scripts/capture-screenshots.sh` regenerates the README images from disabled
