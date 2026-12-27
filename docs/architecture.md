@@ -1199,10 +1199,10 @@ changes while `.command` files stay with Terminal, then the `.command` handler. 
 
 Layout rules learned while measuring the narrowest window (820 pt):
 
-- Sidebar routine rows share the menu panel's `NextRunFormat.subtitle`: agent and next run, running, or paused. The caption wraps to two lines in the narrow column and refreshes every 30 seconds.
+- Sidebar routine rows share the menu panel's `NextRunFormat.subtitle`: agent and next run, running, or paused. The caption wraps to two lines in the narrow column. It, the panel's and the routine header's refresh every 30 seconds: the panel's view outlives each opening.
 - Sidebar titles carry an explicit primary color and captions `secondaryText`: in an
   inactive window SwiftUI dims an unstyled title to about 3:1, below its caption.
-  While the list holds keyboard focus in the active window, selected titles and
+  While the list or its filter button holds keyboard focus in the active window, selected titles and
   captions use `SidebarText` to choose black or white for the better contrast
   against the native fill. Moving focus to the composer restores primary and
   secondary text colors against the gray selection. Window activity alone does
@@ -1232,6 +1232,7 @@ Layout rules learned while measuring the narrowest window (820 pt):
   disabling dimmed it to 3.3:1.
 - Sidebar and menu panel rows lead with `HarnessStatusIcon`, a 20 pt harness
   mark in a 24 pt slot with the existing status in its bottom trailing corner.
+  A failed last run is a cross rather than a dot (`StatusMark`), so color never carries it alone.
   Captions retain the harness name. Routine history uses the compact
   `HarnessMetadata` mark beside its metadata. Sessions use their recorded
   harness and routines use their current configuration.
@@ -1291,6 +1292,11 @@ Layout rules learned while measuring the narrowest window (820 pt):
   their ideal width, and a log's ideal is its longest line, which overflowed
   the window.
 - The harness picker is a menu: four fixed-width segments overflow.
+- A sheet reports a refused save itself (`SheetMessage`, `showsOwnErrors`), since the
+  main window's error alert would wait behind it. Deleting a routine closes its sheet
+  first, so a refusal shows in that alert.
+  A refusal does not move the core's revision, so `Scheduler.receive` reads the state
+  again before it reports one.
 - Sheets take a minimum and ideal height, never a fixed one: a 640 pt New
   routine sheet put its buttons below a 600 pt window.
 

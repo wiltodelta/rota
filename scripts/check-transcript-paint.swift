@@ -34,11 +34,12 @@ while Date() < deadline {
         capture.waitUntilExit()
         if capture.terminationStatus == 0 {
             let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .fast
+            // The fast level misreads letters on a 1x display.
+            request.recognitionLevel = .accurate
             request.recognitionLanguages = ["en-US"]
             request.usesLanguageCorrection = false
             // Exclude the sidebar (which already has the same preview), header and composer.
-            request.regionOfInterest = CGRect(x: 0.32, y: 0.18, width: 0.67, height: 0.64)
+            request.regionOfInterest = CGRect(x: 0.3, y: 0.18, width: 0.69, height: 0.64)
             try VNImageRequestHandler(url: output).perform([request])
             recognized = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                 .joined(separator: " ")

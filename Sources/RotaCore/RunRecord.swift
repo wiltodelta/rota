@@ -134,6 +134,9 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     public static let reconnectingHelp = "Rota lost the connection to this session and is reconnecting. "
         + "This becomes available once the session is back."
 
+    /// How a catch-up run reads everywhere: its slot was missed, and it ran late.
+    public static let lateTitle = "Run late"
+
     public var statusTitle: String {
         if isReconnecting { return "Reconnecting" }
         if awaitsReply { return "Needs your reply" }

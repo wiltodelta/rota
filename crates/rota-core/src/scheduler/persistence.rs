@@ -143,7 +143,7 @@ impl Scheduler {
         let err = self.history.upsert(record).err();
         let mut g = self.state.lock().unwrap();
         if let Some(err) = err {
-            g.last_error = Some(format!("Could not save run history: {err}"));
+            g.last_error = Some(format!("Couldn't save run history: {err}"));
         }
         g.invalidate_history(&record.routine_id);
     }
@@ -151,7 +151,7 @@ impl Scheduler {
     /// Writes `routines` to `routines.json`; the caller holds `routines_write`.
     pub(crate) fn store_routines(&self, routines: &[Routine]) -> Result<(), String> {
         self.store.save(routines).map_err(|err| {
-            let msg = format!("Could not save routines: {err}");
+            let msg = format!("Couldn't save routines: {err}");
             self.state.lock().unwrap().last_error = Some(msg.clone());
             Self::LOG.error(&msg);
             msg

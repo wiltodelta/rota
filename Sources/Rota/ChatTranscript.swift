@@ -156,10 +156,10 @@ struct ChatTranscript: View {
                 if scroll.following { scrollToEnd(proxy) }
                 guard !scroll.following, !viewport.isFollowingEnd else { return }
                 if let anchor = pageAnchor {
-                    // Find the old row after a prepend, then restore its pixel offset.
+                    // Find the old row after a prepend, then restore its pixel offset. A proxy scroll
+                    // as well would land last, on SwiftUI's own estimate of the same place.
                     let mapped = TranscriptViewport.Anchor(id: ChatRow.visibleID(for: anchor.id, in: rows),
                                                            offset: anchor.offset, point: anchor.point)
-                    proxy.scrollTo(mapped.id, anchor: mapped.point)
                     viewport.restoreAfterLayout(mapped)
                     pageAnchor = nil
                 } else if let anchor = viewport.anchorForUpdate() {

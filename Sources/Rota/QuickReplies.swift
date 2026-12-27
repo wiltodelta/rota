@@ -81,7 +81,7 @@ struct QuickReplyBar: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .help("Send \u{201C}\(reply.text)\u{201D}"
+        .help("Send \"\(reply.text)\""
               + (QuickReply.shortcut(at: index) == nil ? "" : " (Option-Command-\(index + 1))"))
         .accessibilityIdentifier("quickReply-\(index + 1)")
     }
@@ -128,7 +128,7 @@ struct QuickRepliesSection: View {
                 }
             }
         } header: {
-            Text("Quick Replies")
+            Text("Quick replies")
         } footer: {
             Text("Buttons above the message field send these at once, the first nine also "
                  + "with Option-Command-1 to 9.")

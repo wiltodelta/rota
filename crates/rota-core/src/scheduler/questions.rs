@@ -180,7 +180,7 @@ impl Scheduler {
                 failed.attention = record.attention.clone();
                 true
             });
-            return Err("Could not continue the session. Your question is still pending.".into());
+            return Err("Couldn't continue the session. Your question is still pending.".into());
         }
         Ok(())
     }

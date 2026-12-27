@@ -259,7 +259,7 @@ impl Scheduler {
             }
             Ok(false) => Err("The session is no longer in history.".to_string()),
             Err(err) => {
-                let msg = format!("Could not delete the session: {err}");
+                let msg = format!("Couldn't delete the session: {err}");
                 self.state.lock().unwrap().last_error = Some(msg.clone());
                 Self::LOG.error(&msg);
                 Err(msg)

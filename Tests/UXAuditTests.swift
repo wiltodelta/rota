@@ -53,6 +53,15 @@ final class UXAuditTests: XCTestCase {
         XCTAssertEqual(SidebarText.caption(onAccent: true), SidebarText.primary(onAccent: true))
     }
 
+    /// The Send arrow matches the system's white-on-blue buttons and darkens only where white would vanish.
+    func testAnIconOnTheAccentStaysWhiteWhileItIsReadable() {
+        let blue = NSColor(srgbRed: 0, green: 122 / 255, blue: 1, alpha: 1)
+        let yellow = NSColor(srgbRed: 1, green: 204 / 255, blue: 0, alpha: 1)
+        XCTAssertEqual(SidebarText.foreground(on: blue, icon: true), .white)
+        XCTAssertEqual(SidebarText.foreground(on: blue), .black)
+        XCTAssertEqual(SidebarText.foreground(on: yellow, icon: true), .black)
+    }
+
     func testSelectedSidebarTextContrastsWithLightAndDarkAccents() {
         // These are the actual selection fills captured on macOS 27, plus the
         // light and dark extremes a user's accent can take.

@@ -46,6 +46,7 @@ struct WorkSection: View {
                         }
                         .buttonStyle(.plain)
                         .help(expanded ? "Hide the steps" : "Show the steps")
+                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     }
                 }
                 .foregroundStyle(Color.secondaryText)
@@ -281,6 +282,7 @@ private struct ToolRunRow: View {
                 } label: { header(lines) }
                     .buttonStyle(.plain)
                     .help(expanded ? "Hide the calls" : "Show the calls")
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             }
             if expanded, calls.count > 1 {
                 VStack(alignment: .leading, spacing: metrics.points(3)) {

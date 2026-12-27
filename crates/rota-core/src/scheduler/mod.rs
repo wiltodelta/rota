@@ -133,9 +133,7 @@ impl Scheduler {
     ) -> Result<Arc<Self>, String> {
         let store = RoutineStore::new(location.clone());
         let history = RunHistory::new(location.clone());
-        let routines = store
-            .load()
-            .map_err(|e| format!("Could not read routines: {e}"))?;
+        let routines = store.load().map_err(|e| format!("Couldn't read routines: {e}"))?;
         let command_path = bundled_helper_path().map(|p| p.to_string_lossy().into_owned());
         let online = Arc::new(AtomicBool::new(true));
 

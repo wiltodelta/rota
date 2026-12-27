@@ -7,7 +7,7 @@ import SwiftUI
 /// The General tab: when Rota runs, what it tells you, updates and the terminal.
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginStatus = SMAppService.mainApp.status
     @State private var loginError: String?
     /// Sparkle's own setting, mirrored so the footer follows the switch.
     @State private var checksAutomatically = Updater.shared.automaticallyChecks
@@ -34,8 +34,18 @@ struct GeneralSettings: View {
                     .foregroundStyle(Color.secondaryText)
             }
             Section {
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, on in setLaunchAtLogin(on) }
+                // The setter acts on the user's change alone: a refused one moves the switch back
+                // without unregistering, which would also clear the reason under it.
+                Toggle("Launch at login", isOn: Binding(
+                    get: { [.enabled, .requiresApproval].contains(loginStatus) }, set: { setLaunchAtLogin($0) }))
+                if loginStatus == .requiresApproval {
+                    LabeledContent("Waiting for your approval in System Settings") {
+                        Button(interfaceTitle: "Open Login Items\u{2026}") {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                    }
+                    .labeledContentStyle(InterfaceFormRowStyle())
+                }
             } header: {
                 Text("Startup")
             } footer: {
@@ -59,6 +69,9 @@ struct GeneralSettings: View {
             }
         }
         .settingsPane()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginStatus = SMAppService.mainApp.status
+        }
     }
 
     private func setLaunchAtLogin(_ on: Bool) {
@@ -70,7 +83,7 @@ struct GeneralSettings: View {
             Logger(subsystem: "com.wiltodelta.rota", category: "settings")
                 .error("Login item change failed: \(error.localizedDescription, privacy: .public)")
         }
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        loginStatus = SMAppService.mainApp.status
     }
 }
 
@@ -155,6 +168,7 @@ private struct PermissionRow: View {
                     .labelStyle(StatusLabelStyle())
             } else {
                 Button(interfaceTitle: "Allow\u{2026}", action: request)
+                    .accessibilityLabel("Allow \(title)\u{2026}")
             }
         }
         .labeledContentStyle(InterfaceFormRowStyle())
@@ -272,7 +286,10 @@ private struct AgentAccessSection: View {
                     if busy == harness {
                         ProgressView().controlSize(.small)
                     } else if let isAdded = added[harness] {
-                        Button(interfaceTitle: isAdded ? "Remove" : "Add") { change(harness, add: !isAdded) }
+                        let verb = isAdded ? "Remove" : "Add"
+                        Button(interfaceTitle: verb) { change(harness, add: !isAdded) }
+                            .accessibilityLabel("\(verb) Rota \(isAdded ? "from" : "to") \(harness.title)")
+                            .accessibilityInputLabels(["\(verb) \(harness.title)", verb])
                             .accessibilityIdentifier("agentAccess-\(harness.rawValue)")
                     } else {
                         ProgressView().controlSize(.small)
@@ -401,7 +418,7 @@ private struct ChatTextSection: View {
 
     var body: some View {
         @Bindable var text = model.chatText
-        Section("Chat text") {
+        Section {
             InterfacePicker(title: "Font", selection: $text.family,
                             choices: fontChoices(families, selected: text.family, defaultTitle: "System"))
             InterfacePicker(title: "Code font", selection: $text.codeFamily,
@@ -426,8 +443,10 @@ private struct ChatTextSection: View {
             }
             .padding(.vertical, metrics.points(4))
             .accessibilityLabel("Sample")
+        } header: {
+            Text("Chat text")
+        } footer: {
             Text("Text scale multiplies the interface scale. 100% uses the default chat sizes.")
-                .interfaceFont(.caption)
                 .foregroundStyle(Color.secondaryText)
         }
         .task {

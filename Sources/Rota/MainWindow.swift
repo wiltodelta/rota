@@ -72,15 +72,6 @@ struct MainWindow: View {
             // Restore the last visible width in points; scaling the ideal makes it drift on zoom changes.
             .navigationSplitViewColumnWidth(min: min(metrics.points(240), 280), ideal: CGFloat(restoredSidebarWidth),
                                             max: metrics.points(360))
-            .overlay {
-                // The detail explains a first routine and offers both ways to add one.
-                if model.scheduler.routines.isEmpty, model.settingsPane == nil {
-                    Text("No routines yet")
-                        .interfaceFont(.body)
-                        .foregroundStyle(Color.secondaryText)
-                        .accessibilityIdentifier("sidebarEmpty")
-                }
-            }
         } detail: {
             detail(records)
         }
@@ -116,8 +107,11 @@ struct MainWindow: View {
                  : "Permanently delete the session from \(date) and its logs? "
                     + "The routine and the agent's own history stay unchanged.")
         }
+        .onChange(of: model.interfaceScale.factor) {
+            DispatchQueue.main.async { InterfaceScaleSettings.redrawFocusRings() }
+        }
         .alert("Rota", isPresented: Binding(
-            get: { model.scheduler.lastError != nil },
+            get: { model.scheduler.lastError != nil && !model.sheetShowsErrors },
             set: { if !$0 { model.scheduler.lastError = nil } }
         )) {
             Button("OK") { model.scheduler.lastError = nil }
@@ -259,28 +253,34 @@ enum SidebarText {
         onAccent ? selected : Color.secondaryText
     }
 
-    static func foreground(on background: NSColor) -> NSColor {
+    static func foreground(on background: NSColor, icon: Bool = false) -> NSColor {
         guard let rgb = background.usingColorSpace(.sRGB) else { return .labelColor }
         func linear(_ component: CGFloat) -> CGFloat {
             component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
         }
         let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
             + 0.0722 * linear(rgb.blueComponent)
-        // Choose whichever gives the greater WCAG contrast ratio. At this
-        // crossover both black and white exceed 4.5:1 against an opaque fill.
-        return luminance > sqrt(0.05 * 1.05) - 0.05 ? .black : .white
+        // An icon stays white, as on the system's own accent buttons, while white keeps the 3:1 it
+        // needs. Text takes whichever gives the greater WCAG contrast ratio: at that crossover both
+        // black and white exceed 4.5:1 against an opaque fill.
+        return luminance > (icon ? 1.05 / 3 : sqrt(0.05 * 1.05)) - 0.05 ? .black : .white
     }
 }
 
 extension Color {
     /// Contrasting label color on `Color.accentColor` across all system accent colors and OS versions.
-    static let onControlAccent = Color(nsColor: NSColor(name: nil) { appearance in
-        var resolved = NSColor.white
-        appearance.performAsCurrentDrawingAppearance {
-            resolved = SidebarText.foreground(on: .controlAccentColor)
-        }
-        return resolved
-    })
+    static let onControlAccent = onAccent(icon: false)
+    static let iconOnAccent = onAccent(icon: true)
+
+    private static func onAccent(icon: Bool) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            var resolved = NSColor.white
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = SidebarText.foreground(on: .controlAccentColor, icon: icon)
+            }
+            return resolved
+        })
+    }
 }
 
 /// Sessions grouped the way a chat app does: Today, Yesterday, then by date.

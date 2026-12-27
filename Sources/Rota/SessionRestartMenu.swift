@@ -24,7 +24,7 @@ struct SessionRestartMenu: View {
             }
         } label: {
             HStack(spacing: metrics.points(10)) {
-                InterfaceButtonLabel(title: "Restart with…", symbol: "arrow.triangle.2.circlepath")
+                InterfaceButtonLabel(title: "Restart With…", symbol: "arrow.triangle.2.circlepath")
                 Image(systemName: "chevron.down").interfaceSystemFont(size: 10, weight: .semibold)
             }
             .padding(.horizontal, metrics.points(12))
@@ -35,10 +35,10 @@ struct SessionRestartMenu: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .accessibilityLabel("Restart with…")
+        .accessibilityLabel("Restart With…")
         .disabled(restarting || !model.scheduler.canRestart(record))
         .help(record.isReconnecting ? RunRecord.reconnectingHelp
-            : "Start a new session with this conversation's context. Uses the chosen harness's default model.")
+            : "Start a new session with this conversation's context. Uses the chosen agent's default model.")
         .accessibilityIdentifier(identifier)
     }
 }
@@ -49,9 +49,8 @@ struct SessionLimitBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.points(8)) {
-            Text("Usage limit reached")
-                .interfaceFont(.callout).fontWeight(.semibold)
-            Text("Continue in another harness. This routine's scheduled harness stays the same.")
+            WarningLabel(text: "Usage limit reached").fontWeight(.semibold).interfaceFont(.callout)
+            Text("Continue with another agent. The routine keeps its own agent for scheduled runs.")
                 .interfaceFont(.callout)
             SessionRestartMenu(record: record, identifier: "restartSessionAfterLimit").fixedSize()
         }

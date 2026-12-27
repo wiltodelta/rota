@@ -27,6 +27,25 @@ final class RoutineOrderTests: XCTestCase {
         XCTAssertTrue(RoutineOrder.byNextRun([]).isEmpty)
     }
 
+    /// "Weekly" beside a Thursday start would promise Thursdays while the cron runs on Mondays.
+    func testARepetitionIsNamedOnlyWhenItFollowsFromTheStartDate() throws {
+        let thursday = try XCTUnwrap(Calendar.current.date(from: DateComponents(
+            year: 2026, month: 12, day: 24, hour: 16, minute: 22)))
+        var weekly = routine("weekly", next: nil)
+        weekly.repeats = true
+        weekly.schedule = "0 9 * * 1"
+        XCTAssertEqual(Repetition.match(weekly), .weekly, "without a start date the cron alone decides")
+        weekly.scheduledAt = thursday
+        XCTAssertEqual(Repetition.match(weekly), .custom)
+        weekly.schedule = "22 16 * * 4"
+        XCTAssertEqual(Repetition.match(weekly), .weekly)
+        for repetition in Repetition.allCases {
+            guard let cron = repetition.cron(from: thursday) else { continue }
+            weekly.schedule = cron
+            XCTAssertEqual(Repetition.match(weekly), repetition, "a form's own choice reads back")
+        }
+    }
+
     func testNameSearchIgnoresCaseAndDiacriticsAndKeepsOrder() {
         let routines = [routine("a", name: "Daily Café report"), routine("b", name: "Backup"),
                         routine("c", name: "weekly cafe digest")]

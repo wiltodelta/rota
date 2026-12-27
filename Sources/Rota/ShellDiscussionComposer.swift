@@ -48,7 +48,7 @@ struct ShellDiscussionComposer: View {
                         ProgressView().controlSize(.small).frame(width: metrics.points(28), height: metrics.points(28))
                     } else {
                         RoundButton(symbol: "arrow.up", filled: canSend, fill: Color.accentColor,
-                                    foreground: canSend ? .white : Color.secondaryText) { send(to: agent) }
+                                    foreground: canSend ? .iconOnAccent : Color.secondaryText) { send(to: agent) }
                             .disabled(!canSend)
                             .keyboardShortcut(.return, modifiers: .command)
                             .help("Send (Return)")

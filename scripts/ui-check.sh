@@ -1820,6 +1820,15 @@ PYTHON
     "$DRIVER" choose routineHarness Shell
     check "$DRIVER" choose routineHarness Shell
     "$DRIVER" exists sheetProblem && fail "a complete routine can be added" || pass "a complete routine can be added"
+    # A save the core refuses says so in the sheet, which stays open for another try.
+    chmod u-w "$SUPPORT"
+    "$DRIVER" press addRoutine
+    wait_exists sheetProblem
+    save_problem="$("$DRIVER" value sheetProblem)"
+    capture "Rota" "$appearance-save-failed"
+    chmod u+w "$SUPPORT"
+    [[ "$save_problem" == "Couldn't save routines"* ]] && pass "new sheet says why saving failed" \
+        || fail "new sheet says why saving failed: $save_problem"
     "$DRIVER" press addRoutine; sleep 1
     grep -q '"harness": "shell"' "$SUPPORT/routines.json" && pass "saved as a shell routine" || fail "saved as a shell routine"
     check "$DRIVER" exists runNow

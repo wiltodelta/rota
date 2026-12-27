@@ -6,6 +6,7 @@ private struct CallReply: @unchecked Sendable {
     let result: Result<Any, FFICallError>
     /// Whether the call moved the core's state, which the interface then reads.
     let changed: Bool
+    var refused: Bool { if case .failure = result { true } else { false } }
 
     init(_ raw: String?, method: String) {
         let envelope = raw.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
@@ -48,10 +49,11 @@ extension Scheduler {
         return replies
     }
 
-    /// The reply, once the interface shows what the call changed.
+    /// The reply, once the interface shows what the call changed. A refusal leaves its reason in
+    /// `lastError` without moving the core's revision, so it is read here too.
     private func receive(_ replies: AsyncStream<CallReply>) async throws -> Any {
         for await reply in replies {
-            if reply.changed { await refreshed() }
+            if reply.changed || reply.refused { await refreshed() }
             return try reply.result.get()
         }
         throw FFICallError(message: "Scheduler is unavailable.")
@@ -94,12 +96,7 @@ extension Scheduler {
     public func setEnabled(_ enabled: Bool, for id: String) -> Task<Bool, Never> {
         // The switch moves at once; the core's state replaces this either way.
         if let index = routines.firstIndex(where: { $0.id == id }) { routines[index].enabled = enabled }
-        let change = perform("setEnabled", params: ["id": id, "enabled": enabled])
-        return Task {
-            let changed = await change.value
-            if !changed { await refreshed() }
-            return changed
-        }
+        return perform("setEnabled", params: ["id": id, "enabled": enabled])
     }
 
     @discardableResult

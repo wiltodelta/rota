@@ -81,7 +81,7 @@ of the same routine.
 
 *Ask "Which export cases should I test before merging?" in the same session.*
 
-If a session hits a usage limit, **Restart with…** lets you continue in another
+If a session hits a usage limit, **Restart With…** lets you continue in another
 harness with the conversation as context. The same action is available for any
 finished agent session, without changing the routine's scheduled harness.
 

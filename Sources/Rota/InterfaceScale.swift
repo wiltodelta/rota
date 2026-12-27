@@ -33,6 +33,16 @@ final class InterfaceScaleSettings {
     func increase() { factor = Self.levels.first { $0 > factor } ?? factor }
     func decrease() { factor = Self.levels.last { $0 < factor } ?? factor }
     func reset() { factor = 1 }
+
+    /// A focused control keeps its ring at the old size until focus returns to it.
+    /// Text keeps its focus, and with it the selection.
+    static func redrawFocusRings() {
+        for window in NSApp.windows {
+            guard let view = window.firstResponder as? NSView, !(view is NSText) else { continue }
+            window.makeFirstResponder(nil)
+            window.makeFirstResponder(view)
+        }
+    }
 }
 
 /// Logical point dimensions share a scale, while SwiftUI retains the display's

@@ -20,7 +20,7 @@ enum ChatOpener {
     private static func openAttached(_ record: RunRecord, workingDirectory: String,
                                      scheduler: Scheduler, terminal: String?) async {
         guard let (executable, arguments) = await scheduler.terminalCommand(for: record) else {
-            scheduler.lastError = "Could not open the terminal: the session is not in one now."
+            scheduler.lastError = "Couldn't open the terminal: the session is not in one now."
             return
         }
         let file = scheduler.history.terminalScript(for: record.id)
@@ -39,13 +39,13 @@ enum ChatOpener {
                 Task { @MainActor in
                     let target = app?.path ?? "the script"
                     log.error("Could not open \(target, privacy: .public): \(reason, privacy: .public)")
-                    scheduler.lastError = "Could not open the terminal: \(reason)"
+                    scheduler.lastError = "Couldn't open the terminal: \(reason)"
                 }
             }
             let terminalName = app?.lastPathComponent ?? "the default terminal"
             log.info("Opened chat in \(terminalName, privacy: .public): \(command, privacy: .public)")
         } catch {
-            scheduler.lastError = "Could not open the chat: \(error.localizedDescription)"
+            scheduler.lastError = "Couldn't open the chat: \(error.localizedDescription)"
         }
     }
 }

@@ -16,7 +16,8 @@ struct RoutineScheduleForm: View {
         VStack(alignment: .leading, spacing: metrics.points(8)) {
             LabeledContent("When") {
                 DatePicker("When", selection: date, displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.field)
+                    // The plain field loses its trailing inset in a grouped form and clips "PM".
+                    .datePickerStyle(.stepperField)
                     .labelsHidden()
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("routineDate")
@@ -117,19 +118,11 @@ struct RoutineScheduleForm: View {
     }
 
     private func updateCron() {
-        let parts = Calendar.current.dateComponents([.minute, .hour, .day, .weekday], from: date.wrappedValue)
-        let time = "\(parts.minute ?? 0) \(parts.hour ?? 9)"
-        switch pattern {
-        case .daily: draft.schedule = time + " * * *"
-        case .weekdays: draft.schedule = time + " * * 1-5"
-        case .weekly: draft.schedule = time + " * * \((parts.weekday ?? 2) - 1)"
-        case .monthly: draft.schedule = time + " \(parts.day ?? 1) * *"
-        case .once, .custom: break
-        }
+        if let cron = pattern.cron(from: date.wrappedValue) { draft.schedule = cron }
     }
 }
 
-private enum Repetition: String, CaseIterable {
+enum Repetition: String, CaseIterable {
     case once = "Does Not Repeat"
     case daily = "Daily"
     case weekdays = "Weekdays"
@@ -137,8 +130,29 @@ private enum Repetition: String, CaseIterable {
     case monthly = "Monthly"
     case custom = "Custom"
 
+    /// The cron this repetition gives a routine that starts at `date`.
+    func cron(from date: Date) -> String? {
+        let parts = Calendar.current.dateComponents([.minute, .hour, .day, .weekday], from: date)
+        let time = "\(parts.minute ?? 0) \(parts.hour ?? 9)"
+        switch self {
+        case .daily: return time + " * * *"
+        case .weekdays: return time + " * * 1-5"
+        case .weekly: return time + " * * \((parts.weekday ?? 2) - 1)"
+        case .monthly: return time + " \(parts.day ?? 1) * *"
+        case .once, .custom: return nil
+        }
+    }
+
+    /// A cron that does not follow from the start date is custom: beside "When", "Weekly" would
+    /// promise the date's own day and time, and a change to either would replace the cron.
     static func match(_ routine: Routine) -> Repetition {
         guard routine.repeats else { return .once }
+        let repetition = shape(of: routine)
+        guard let start = routine.scheduledAt, let cron = repetition.cron(from: start) else { return repetition }
+        return cron == routine.schedule ? repetition : .custom
+    }
+
+    private static func shape(of routine: Routine) -> Repetition {
         let fields = routine.schedule.split(separator: " ").map(String.init)
         guard fields.count == 5, Int(fields[0]) != nil, Int(fields[1]) != nil, fields[3] == "*" else { return .custom }
         if fields[2] == "*" {

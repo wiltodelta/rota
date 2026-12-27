@@ -25,6 +25,26 @@ struct HarnessStatusIcon<Status: View>: View {
     }
 }
 
+/// A finished or idle state's badge: a dot, or a cross for a failure, so red never carries it alone.
+struct StatusMark: View {
+    @Environment(\.interfaceScale) private var metrics
+    let color: Color
+    let failed: Bool
+
+    var body: some View {
+        Group {
+            if failed {
+                Image(systemName: "xmark.circle.fill").resizable()
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, color)
+            } else {
+                Circle().fill(color)
+            }
+        }
+        .frame(width: metrics.points(failed ? 10 : 8), height: metrics.points(failed ? 10 : 8))
+    }
+}
+
 /// A small activity badge whose contrast does not depend on a list's selection tint.
 struct RunActivityIndicator: View {
     @Environment(\.interfaceScale) private var metrics

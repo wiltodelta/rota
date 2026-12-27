@@ -21,7 +21,8 @@ struct MainSidebar: View {
     var body: some View {
         @Bindable var model = model
         let visible = model.sessionFilter.visibleRecords(records, selection: model.selection)
-        let activeList = appearsActive && focus == .list
+        // The filter button sits in the list, so AppKit keeps the accent selection under it too.
+        let activeList = appearsActive && (focus == .list || focus == .filter)
         ScrollViewReader { proxy in
             List(selection: $model.selection) {
                 // Its own view: typing in the search redraws only the routines.
@@ -39,7 +40,7 @@ struct MainSidebar: View {
                         .selectionDisabled()
                     }
                     if visible.isEmpty {
-                        Text("No matching sessions")
+                        Text(records.isEmpty ? "No sessions yet" : "No matching sessions")
                             .interfaceFont(.callout)
                             .foregroundStyle(Color.secondaryText)
                             .selectionDisabled()
@@ -100,7 +101,7 @@ struct MainSidebar: View {
                 }
             }
             .onChange(of: model.keyboard.listFocus) { focus = .list }
-            .routineDeleteConfirmation($routineToDelete) {}
+            .routineDeleteConfirmation($routineToDelete)
             // Outside the list's focus and key handlers, so typing never reaches them.
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !model.scheduler.routines.isEmpty { searchField }
@@ -175,8 +176,8 @@ private struct RoutinesSection: View {
                     .interfaceFont(.body)
                     .tag(SidebarItem.routine(routine.id))
             }
-            if searching, routines.isEmpty {
-                Text("No matching routines")
+            if routines.isEmpty {
+                Text(searching ? "No matching routines" : "No routines yet")
                     .interfaceFont(.callout)
                     .foregroundStyle(Color.secondaryText)
                     .selectionDisabled()
@@ -232,9 +233,7 @@ private struct SessionRow: View {
                     if record.isReconnecting || (record.outcome == .running && record.terminalState != .waiting) {
                         RunActivityIndicator()
                     } else {
-                        Circle()
-                            .fill(color)
-                            .frame(width: metrics.points(8), height: metrics.points(8))
+                        StatusMark(color: color, failed: record.showsFailure)
                     }
                 }
                 .accessibilityElement()
@@ -291,7 +290,7 @@ private struct SessionRow: View {
     private var details: String {
         var parts = [record.harness.title, record.lastActivityAt.formatted(date: .omitted, time: .shortened),
                      record.statusTitle]
-        if record.trigger == .catchUp { parts.insert("catch-up", at: 1) }
+        if record.trigger == .catchUp { parts.insert(RunRecord.lateTitle, at: 1) }
         return parts.joined(separator: " \u{00B7} ")
     }
 
@@ -305,36 +304,35 @@ private struct SessionRow: View {
 
 extension View {
     /// Asks before deleting a routine with its sessions, from the sidebar or its edit sheet.
-    func routineDeleteConfirmation(_ routine: Binding<Routine?>, deleted: @escaping () -> Void) -> some View {
-        modifier(RoutineDeleteConfirmation(routine: routine, deleted: deleted))
+    func routineDeleteConfirmation(_ routine: Binding<Routine?>) -> some View {
+        modifier(RoutineDeleteConfirmation(routine: routine))
     }
 }
 
 private struct RoutineDeleteConfirmation: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var routine: Routine?
-    let deleted: () -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog("Delete \(routine?.name ?? "Routine")?", isPresented: Binding(
             get: { routine != nil }, set: { if !$0 { routine = nil } }
         ), presenting: routine) { routine in
-            Button("Delete", role: .destructive) {
+            Button("Delete Routine", role: .destructive) {
                 // Leave the routine first, so the window never shows one that is gone.
                 let shown = model.selection
                 model.selection = nil
+                // Its settings sheet too, which would cover the reason a deletion was refused.
+                model.editingRoutineID = nil
                 let deletion = model.scheduler.delete(routine.id)
                 Task {
-                    if await deletion.value {
-                        deleted()
-                    } else if model.selection == nil {
-                        model.selection = shown
-                    }
+                    if await !deletion.value, model.selection == nil { model.selection = shown }
                 }
             }
             .accessibilityIdentifier("confirmDeleteRoutine")
-        } message: { _ in
-            Text("Its sessions and logs are deleted too. The project skill is not touched.")
+        } message: { routine in
+            // A Shell routine runs a command and has no skill.
+            Text("Its sessions and logs are deleted too."
+                 + (routine.harness.isAgent ? " The project skill is not touched." : ""))
         }
     }
 }

@@ -151,7 +151,7 @@ struct ChatComposer: View {
                             .accessibilityIdentifier("composerStop")
                     } else {
                         RoundButton(symbol: "arrow.up", filled: canSend, fill: Color.accentColor,
-                                    foreground: canSend ? .white : Color.secondaryText, action: send)
+                                    foreground: canSend ? .iconOnAccent : Color.secondaryText, action: send)
                             .disabled(!canSend)
                             .keyboardShortcut(.return, modifiers: .command)
                             .help("Send (Return)")
@@ -247,7 +247,7 @@ struct ChatComposer: View {
                 model.sessionAttachments[record.id, default: []].append(contentsOf: files)
                 focused = true
             } catch {
-                attachmentError = "Could not attach files: \(error.localizedDescription)"
+                attachmentError = "Couldn't attach files: \(error.localizedDescription)"
             }
         }
     }
@@ -258,7 +258,7 @@ struct ChatComposer: View {
             model.sessionAttachments[record.id]?.removeAll { $0.id == attachment.id }
             attachmentError = nil
         } catch {
-            attachmentError = "Could not remove the attachment: \(error.localizedDescription)"
+            attachmentError = "Couldn't remove the attachment: \(error.localizedDescription)"
         }
     }
 
@@ -340,7 +340,7 @@ struct ChatComposer: View {
             }
             return true
         } catch {
-            attachmentError = "Could not prepare the message: \(error.localizedDescription)"
+            attachmentError = "Couldn't prepare the message: \(error.localizedDescription)"
             return false
         }
     }

@@ -300,7 +300,7 @@ impl CodexAutomationsImport {
     pub fn candidates_in_tz(database: &Path, tz: &TimeZone) -> Result<Vec<ImportCandidate>, String> {
         let db = ReadOnlySqlite::open(database).map_err(|_| {
             format!(
-                "Could not open {}.",
+                "Couldn't open {}.",
                 database
                     .file_name()
                     .and_then(|n| n.to_str())

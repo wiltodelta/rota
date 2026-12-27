@@ -28,10 +28,16 @@ struct MenuBarContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if routines.isEmpty {
-                Text("No routines yet")
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, metrics.points(20))
+                VStack(spacing: metrics.points(10)) {
+                    Text("No routines yet").foregroundStyle(Color.secondaryText)
+                    Button(interfaceTitle: "New Routine\u{2026}") {
+                        model.showMainWindow()
+                        model.presentingNew = true
+                    }
+                    .accessibilityIdentifier("panelNewRoutine")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, metrics.points(20))
             } else {
                 // Rows at their own height; a ScrollView only once they would not
                 // fit, because one is greedy and stretched the panel to its limit.
@@ -213,10 +219,13 @@ private struct MenuRoutineRow: View {
             }
             VStack(alignment: .leading, spacing: metrics.points(1)) {
                 Text(routine.name).lineLimit(1)
-                Text(NextRunFormat.subtitle(routine, running: running))
-                    .interfaceFont(.caption)
-                    .foregroundStyle(Color.secondaryText)
-                    .lineLimit(1)
+                // The panel's view outlives each opening, so "in 3 hours" needs its own refresh.
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    Text(NextRunFormat.subtitle(routine, running: running))
+                        .interfaceFont(.caption)
+                        .foregroundStyle(Color.secondaryText)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             if isHighlighted {
@@ -255,16 +264,17 @@ private struct MenuRoutineRow: View {
 
 /// Running, last run failed, last run fine, or off.
 struct StatusDot: View {
-    @Environment(\.interfaceScale) private var metrics
     @Environment(AppModel.self) private var model
     let routine: Routine
 
     var body: some View {
         // One history read for both the colour and the spoken state.
         let last = Self.lastRun(of: routine, in: model.scheduler)
-        Circle()
-            .fill(color(last))
-            .frame(width: metrics.points(8), height: metrics.points(8))
+        let active = model.scheduler.hasActiveSession(routine.id)
+        let failed = !active && last?.showsFailure == true
+        StatusMark(color: active ? .blue : failed ? .red : routine.enabled ? .green : Color.secondary.opacity(0.5),
+                   failed: failed)
+            .accessibilityElement()
             .accessibilityLabel(Self.status(of: routine, in: model.scheduler, last: last))
     }
 
@@ -273,12 +283,6 @@ struct StatusDot: View {
     static func lastRun(of routine: Routine, in scheduler: Scheduler) -> RunRecord? {
         _ = scheduler.historyVersion
         return scheduler.records(for: routine.id).first { !$0.isSkip }
-    }
-
-    private func color(_ last: RunRecord?) -> Color {
-        if model.scheduler.hasActiveSession(routine.id) { return .blue }
-        if last?.showsFailure == true { return .red }
-        return routine.enabled ? .green : Color.secondary.opacity(0.5)
     }
 
     static func status(of routine: Routine, in scheduler: Scheduler) -> String {
@@ -299,12 +303,9 @@ extension Color {
     /// (claude-config docs/macos-apps.md).
     static let secondaryText = Color.primary.opacity(0.66)
 
-    /// Warning and error text. The system orange and red measure 2.3:1 and
-    /// 3.6:1 on a light window, under the 4.5:1 text needs; these are Apple's
-    /// increased-contrast shades in light mode and the system colors in dark,
-    /// where those already pass.
-    static let warningText = adaptive(light: NSColor(srgbRed: 201 / 255, green: 52 / 255, blue: 0, alpha: 1),
-                                      dark: .systemOrange)
+    /// Error text. The system red measures 3.6:1 on a light window, under the
+    /// 4.5:1 text needs; this is Apple's increased-contrast shade in light mode
+    /// and the system color in dark, where it already passes.
     static let errorText = adaptive(light: NSColor(srgbRed: 215 / 255, green: 0, blue: 21 / 255, alpha: 1),
                                     dark: .systemRed)
 

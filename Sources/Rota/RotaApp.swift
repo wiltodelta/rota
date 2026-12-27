@@ -33,7 +33,7 @@ struct RotaApp: App {
             RoutineCommands()
             SessionCommands()
             CommandGroup(after: .textEditing) {
-                Button("Find Routine") { AppModel.shared.findRoutine() }
+                Button("Find Routine\u{2026}") { AppModel.shared.findRoutine() }
                     .keyboardShortcut("f")
                     .disabled(AppModel.shared.scheduler.routines.isEmpty)
             }
@@ -88,6 +88,8 @@ final class AppModel {
     var routineSearch = ""
     var presentingNew = false
     var presentingImport = false
+    /// An open sheet reports its own save errors, so the window's alert stays away.
+    var sheetShowsErrors = false
     var sessionToDelete: RunRecord?
     let keyboard = KeyboardRequests()
     /// The routine whose settings sheet is open.
@@ -355,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let unread = records.filter(\.isUnread).count
         let waiting = records.filter { $0.attention != nil }.count
         var tip = running > 0 ? "Rota: \(running) running" : "Rota"
-        if waiting > 0 { tip += ", \(waiting) waiting for your reply" }
+        if waiting > 0 { tip += waiting == 1 ? ", 1 needs your attention" : ", \(waiting) need your attention" }
         if unread > 0 { tip += ", \(unread) unread" }
         if let version = Updater.shared.pendingVersion { tip += ". Version \(version) is available" }
         button.toolTip = tip
@@ -388,7 +390,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(.separator())
         // The standard selector lets macOS 26+ give the item its system icon.
         let quit = NSMenuItem(title: "Quit Rota", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        showsImage(quit)
         menu.addItem(quit)
         // System appearance, under the icon (popUp opened clipped above the menu bar).
         menu.appearance = NSApp.effectiveAppearance

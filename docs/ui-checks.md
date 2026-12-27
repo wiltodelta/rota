@@ -26,6 +26,10 @@ smoke captures with `cua sb screenshot`.
 `capture-screenshots.sh` raises the same kind of prompt for `bash`; accept it the same way.
 `cua sb exec` stops a command after 120 seconds by default, which kills a suite
 mid-run: start `ui-suite.py` detached in the guest (`nohup … &`) and poll its log.
+An interrupted suite can leave its Rota running, and every later suite then stops with
+"A development Rota is already running": `pkill -x Rota` in the guest before restarting.
+The `paint` and `switch` modes read the capture with OCR. In a Lume guest keep the display at
+1x for them: at 2x Vision recognizes nothing there and every check reads as a blank transcript.
 `--host` is reserved for explicitly agreed host diagnostics.
 Guest execution suppresses the keyboard and mouse notice.
 

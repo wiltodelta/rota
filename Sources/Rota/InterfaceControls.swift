@@ -52,6 +52,19 @@ struct InterfacePicker<Selection: Hashable>: View {
     }
 }
 
+/// A warning: the symbol carries the color, and the words stay primary to be readable.
+struct WarningLabel: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+}
+
 /// The grouped form's default alignment puts labels above larger native controls.
 /// Give both views the same vertical center while keeping their label association.
 struct InterfaceFormRowStyle: LabeledContentStyle {

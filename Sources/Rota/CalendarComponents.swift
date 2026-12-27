@@ -92,7 +92,7 @@ struct CalendarAgendaRow: View {
             }
             .padding(.horizontal, metrics.points(Self.horizontalPadding))
             .padding(.vertical, metrics.points(5))
-            .modifier(CalendarRowHover(radius: metrics.points(6)))
+            .modifier(RowHover(radius: metrics.points(6)))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(entry.routineName), \(fullTime), \(status), \(entry.harness.title)")
@@ -154,7 +154,8 @@ struct CalendarAgendaRow: View {
     }
 }
 
-private struct CalendarRowHover: ViewModifier {
+/// The highlight under the pointer on a row that opens something.
+struct RowHover: ViewModifier {
     @State private var isHovered = false
     let radius: CGFloat
 

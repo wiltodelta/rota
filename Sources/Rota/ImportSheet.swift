@@ -10,6 +10,7 @@ struct ImportSheet: View {
     @State private var chosen: Set<String> = []
     @State private var search = ""
     @State private var showImported = false
+    @State private var saveFailure: String?
     /// nil preserves the agent and model from each source.
     @State private var harness: Harness?
 
@@ -27,6 +28,7 @@ struct ImportSheet: View {
             footer
         }
         .frame(width: metrics.sheetWidth(640), height: min(metrics.points(500), 500))
+        .showsOwnErrors()
         .task {
             guard scans == nil else { return }
             scans = await Task.detached(priority: .userInitiated) { RoutineImport.scanAll() }.value
@@ -36,7 +38,7 @@ struct ImportSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: metrics.points(12)) {
             VStack(alignment: .leading, spacing: metrics.points(6)) {
-                Text("Import Routines").interfaceFont(.title2).fontWeight(.bold)
+                Text("Import Routines").interfaceFont(.title2).fontWeight(.semibold)
                 Text("Choose routines to copy into Rota. They start paused.")
                     .foregroundStyle(Color.secondaryText)
             }
@@ -142,11 +144,9 @@ struct ImportSheet: View {
             }
             HStack(spacing: metrics.points(12)) {
                 // A fixed notice area keeps the action row stable in both states.
-                Text(stillOn > 0
-                     ? "Still active in source: \(stillOn). Pause there before enabling in Rota."
-                     : "Source apps stay unchanged. Enable imported routines when you’re ready.")
+                notice
                     .interfaceFont(.caption)
-                    .foregroundStyle(stillOn > 0 ? Color.warningText : Color.secondaryText)
+                    .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: metrics.points(32), alignment: .leading)
                     .accessibilityIdentifier("importNotice")
@@ -162,6 +162,18 @@ struct ImportSheet: View {
         }
         .padding(.horizontal, metrics.points(24))
         .padding(.vertical, metrics.points(12))
+    }
+
+    /// A failed save first, then what to do in the source app.
+    @ViewBuilder private var notice: some View {
+        if let saveFailure {
+            Text(saveFailure).foregroundStyle(Color.errorText).help(saveFailure)
+        } else if stillOn > 0 {
+            WarningLabel(text: "Still active in source: \(stillOn). Pause there before enabling in Rota.")
+        } else {
+            Text("Source apps stay unchanged. Enable imported routines when you're ready.")
+                .foregroundStyle(Color.secondaryText)
+        }
     }
 
     private var candidates: [ImportCandidate] { scans?.flatMap(\.candidates) ?? [] }
@@ -195,7 +207,7 @@ struct ImportSheet: View {
                 routine.model = nil
                 routine.effort = nil
             }
-            guard await model.scheduler.save(routine).value else { return }
+            guard await model.scheduler.save(routine).value else { return saveFailure = model.takeError() }
             first = first ?? routine.id
         }
         model.selection = first.map { .routine($0) }

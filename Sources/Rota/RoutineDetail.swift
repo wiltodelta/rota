@@ -23,7 +23,16 @@ struct RoutineDetail: View {
                 SessionHistoryRow(record: record)
             }
             .overlay {
-                if records.isEmpty { Text("No sessions yet").foregroundStyle(Color.secondaryText) }
+                if records.isEmpty {
+                    ContentUnavailableView {
+                        Label("No sessions yet", systemImage: "bubble.left.and.text.bubble.right")
+                            .interfaceFont(.title2)
+                    } description: {
+                        Text("Each run becomes a session here. Choose Run Now to start one.")
+                            .interfaceFont(.body)
+                            .foregroundStyle(Color.secondaryText)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -59,7 +68,11 @@ struct RoutineDetail: View {
             Text(routine.scheduleDescription).interfaceFont(.callout)
             // Only the folder gives way when the line is short of room.
             HStack(spacing: 0) {
-                Text("\(state) \u{00B7} \(harness) \u{00B7} ").layoutPriority(1)
+                // Refreshed, as in the sidebar: "in 3 hours" goes stale while the routine stays open.
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    Text("\(state) \u{00B7} \(harness) \u{00B7} ")
+                }
+                .layoutPriority(1)
                 Text(routine.workingDirectory).truncationMode(.middle)
             }
             .interfaceFont(.caption)
@@ -85,11 +98,13 @@ struct RoutineDetail: View {
                 .accessibilityIdentifier("routineEnabled")
                 if model.scheduler.hasActiveSession(routine.id) {
                     Button(interfaceTitle: "Stop", systemImage: "stop.fill") { model.scheduler.stop(routine.id) }
+                        .help("Stop the routine's running sessions (Command-.)")
                         .accessibilityIdentifier("stopRoutine")
                 } else {
                     Button(interfaceTitle: "Run Now", systemImage: "play.fill") {
                         model.runNow(routine)
                     }
+                    .help("Start a session now (Command-R)")
                     .accessibilityIdentifier("runNow")
                 }
                 Button(interfaceTitle: "Edit\u{2026}", systemImage: "slider.horizontal.3") {
@@ -124,6 +139,7 @@ struct EditRoutineSheet: View {
     let routine: Routine
     @State private var draft: Routine
     @State private var confirmingDelete: Routine?
+    @State private var saveFailure: String?
 
     init(routine: Routine) {
         self.routine = routine
@@ -138,18 +154,12 @@ struct EditRoutineSheet: View {
             HStack {
                 Button(interfaceTitle: "Delete Routine\u{2026}", role: .destructive) { confirmingDelete = routine }
                 Spacer(minLength: 12)
-                if let problem {
-                    Text(problem)
-                        .interfaceFont(.callout)
-                        .foregroundStyle(Color.secondaryText)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("sheetProblem")
-                }
+                SheetMessage(problem: problem, failure: saveFailure)
                 Button(interfaceTitle: "Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(interfaceTitle: "Save") {
                     let saving = model.scheduler.save(draft)
-                    Task { if await saving.value { dismiss() } }
+                    Task { if await saving.value { dismiss() } else { saveFailure = model.takeError() } }
                 }
                 .accessibilityIdentifier("saveRoutine")
                 .keyboardShortcut(.defaultAction)
@@ -160,7 +170,8 @@ struct EditRoutineSheet: View {
         // Fits the window at its minimum height; the form scrolls inside.
         .frame(width: metrics.sheetWidth(600))
         .frame(minHeight: 360, idealHeight: metrics.points(500))
-        .routineDeleteConfirmation($confirmingDelete) { dismiss() }
+        .routineDeleteConfirmation($confirmingDelete)
+        .showsOwnErrors()
     }
 }
 

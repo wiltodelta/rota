@@ -51,7 +51,7 @@ The daily check still runs in Shell.
   chosen date and time, repeat a limited number of times, or keep a recurring
   schedule. Custom repetition accepts standard five-field cron and shows the next run.
 - **Sessions are the main view.** The collapsible Routines section stays at the top of the sidebar
-  and remembers whether you left it expanded. The search field above it (Edit > Find Routine,
+  and remembers whether you left it expanded. The search field above it (Edit > Find Routine…,
   Command-F) narrows the routines by name, ignoring case and accents; Return or Down opens the
   first match, and Escape clears the search. Below it, the Sessions section lists every routine's sessions,
   most recently active first, grouped by the day of the latest activity. Continuing an older
@@ -78,7 +78,7 @@ The daily check still runs in Shell.
   originals stay untouched. Quick replies above the field send a ready message in
   one click and leave your draft alone: Rota ships Commit, Commit and Push and
   Continue. They step aside while a question or a request for attention waits.
-  Settings > Chat > Quick Replies edits, removes and adds them, and
+  Settings > Chat > Quick replies edits, removes and adds them, and
   Restore Default Replies brings back a removed default. Session > Quick Replies
   sends the first nine with Option-Command-1 to Option-Command-9. The chat follows the session unless you
   scroll up. Adjacent tool calls stay collapsed behind a summary, and longer multi-step
@@ -161,7 +161,7 @@ The daily check still runs in Shell.
   Each routine's session list shows the last reply or command output beside
   its date, agent, duration and status. Pending questions take precedence over
   earlier replies, and failures show their recorded reason.
-  **Restart with…** starts a finished agent session in another installed harness,
+  **Restart With…** starts a finished agent session in another installed harness,
   with its original request and recent transcript as context. Rota opens the new
   session and keeps the original in history. The routine's scheduled harness,
   model, effort and next run stay unchanged; the new session uses the target
@@ -297,7 +297,7 @@ The daily check still runs in Shell.
   routine for each folder. Grok Build
   has no saved schedules to import: its `/loop` tasks live in one session.
 - **Safe defaults, as in Claude Desktop.** Slots missed while the Mac slept or
-  Rota was closed run once, late, marked as a catch-up, if the last one is
+  Rota was closed run once, late, marked **Run late**, if the last one is
   under seven days old; older ones are recorded as skipped. A slot that arrives
   while the previous run is still going is skipped quietly. Skips stay in the
   routine's history, out of the sessions list. A run takes as long as it
@@ -320,7 +320,8 @@ The daily check still runs in Shell.
   prompt and runs it with `zsh -c` in the project folder.
 - **Run once or repeat.** Choose a date and time under **When**. **Does Not Repeat**
   schedules one run. Daily, Weekdays, Weekly and Monthly use that date and time
-  to build the repetition; **Custom** exposes the cron field. Repeating schedules
+  to build the repetition; **Custom** exposes the cron field. A schedule that does
+  not follow from the date under **When** shows as Custom. Repeating schedules
   can end after a chosen number of scheduled attempts in total, or continue
   without a limit. Manual **Run Now** and skipped slots do not consume that count;
   failed scheduled attempts do. Automatic recovery retries continue the same
@@ -380,7 +381,7 @@ The daily check still runs in Shell.
   and Back or Escape returns to your routines and sessions. It reopens on the
   section you used last.
 - Menus: File > New Routine… (Command-N) and Import Routines…;
-  Edit > Find Routine (Command-F);
+  Edit > Find Routine… (Command-F);
   View > Show Schedule (Shift-Command-S, checked while open) and View > Schedule (Today, Previous
   Week, Next Week, Show Paused Routines);
   Routine > Run Now (Command-R), Stop (Command-.) and Edit Routine…

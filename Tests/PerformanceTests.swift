@@ -119,6 +119,18 @@ final class PerformanceTests: XCTestCase {
         XCTAssertEqual(scheduler.current(records[0].id)?.isUnread, true)
     }
 
+    /// The caller shows the reason as soon as it learns of the refusal, so the reason is there by then.
+    func testARefusedSaveLeavesItsReason() async throws {
+        let folder = try temporaryFolder()
+        let (scheduler, _) = try await scheduler(in: folder)
+        let routine = try XCTUnwrap(scheduler.routine("first"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        let saved = await scheduler.save(routine).value
+        XCTAssertFalse(saved)
+        XCTAssertTrue((scheduler.lastError ?? "").hasPrefix("Couldn't save routines"), scheduler.lastError ?? "nil")
+    }
+
     func testADeletedRoutineLeavesNoCachedHistory() async throws {
         let (scheduler, _) = try await scheduler(in: temporaryFolder())
         let deleted = await scheduler.delete("first").value

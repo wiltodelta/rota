@@ -12,8 +12,10 @@ struct SessionHistoryRow: View {
             if record.isSkip {
                 content.accessibilityElement(children: .combine)
             } else {
-                Button { model.selection = .session(record.id) } label: { content }
-                    .buttonStyle(.plain)
+                Button { model.selection = .session(record.id) } label: {
+                    content.modifier(RowHover(radius: metrics.points(6)))
+                }
+                .buttonStyle(.plain)
             }
         }
         .accessibilityIdentifier("sessionHistory-" + record.id.uuidString)
@@ -98,7 +100,7 @@ struct SessionHistoryRow: View {
         if !record.isSkip, let ended = record.endedAt {
             parts.append(Transcript.readable(seconds: max(0, Int(ended.timeIntervalSince(record.startedAt)))))
         }
-        if record.trigger == .catchUp { parts.append("Catch-up") }
+        if record.trigger == .catchUp { parts.append(RunRecord.lateTitle) }
         return parts.joined(separator: " \u{00B7} ")
     }
 }

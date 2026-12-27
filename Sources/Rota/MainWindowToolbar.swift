@@ -78,7 +78,7 @@ struct MainWindowToolbar: View {
                     .frame(width: metrics.points(28), height: metrics.points(36))
                     .contentShape(Rectangle())
             }
-            .help("New Routine")
+            .help("New routine (Command-N)")
             .accessibilityIdentifier("newRoutine")
         }
         .padding(.horizontal, metrics.points(4))

@@ -61,7 +61,7 @@ struct SessionHeader: View {
         VStack(alignment: .leading, spacing: metrics.points(2)) {
             Text(record.startedAt.formatted(date: .abbreviated, time: .shortened))
                 .interfaceFont(.callout)
-            Text([record.harness.title, record.trigger == .catchUp ? "missed slot, run late" : nil,
+            Text([record.harness.title, record.trigger == .catchUp ? RunRecord.lateTitle : nil,
                   current.statusTitle].compactMap { $0 }.joined(separator: " \u{00B7} "))
                 .interfaceFont(.caption)
                 .foregroundStyle(current.showsFailure ? Color.errorText : Color.secondaryText)

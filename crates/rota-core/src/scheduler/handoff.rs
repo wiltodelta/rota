@@ -146,9 +146,9 @@ impl Scheduler {
             return Err("This session cannot be restarted on that harness.".to_string());
         }
         let Some((orig_req, handoff)) = SessionRestart::context(&stored) else {
-            let msg = "Could not read this session's history. Open its log before restarting.".into();
-            self.state.lock().unwrap().last_error = Some(msg);
-            return Err("Could not read this session's history. Open its log before restarting.".into());
+            let msg = "Couldn't read this session's history. Open its log before restarting.".to_string();
+            self.state.lock().unwrap().last_error = Some(msg.clone());
+            return Err(msg);
         };
         let Some(source) = self.current_record(session_id) else {
             return Err(format!("No session {session_id}."));
@@ -186,8 +186,7 @@ impl Scheduler {
             return Err(format!("No routine {}.", stored.routine_id));
         };
         let Some(context) = ShellDiscussion::context(&stored, &routine) else {
-            let msg =
-                "Could not read this session's output. Open its log before asking an agent.".to_string();
+            let msg = "Couldn't read this session's output. Open its log before asking an agent.".to_string();
             self.state.lock().unwrap().last_error = Some(msg.clone());
             return Err(msg);
         };
@@ -234,7 +233,7 @@ The attached file has its command, output and how to change the routine; read it
         let log = self.history.log_file(&record);
         record.log_path = Some(log.to_string_lossy().into_owned());
         let prompt = prepare(&mut record).map_err(|err| {
-            let msg = format!("Could not prepare the new session: {err}");
+            let msg = format!("Couldn't prepare the new session: {err}");
             self.state.lock().unwrap().last_error = Some(msg.clone());
             msg
         })?;
@@ -242,7 +241,7 @@ The attached file has its command, output and how to change the routine; read it
         let id = record.id;
         self.start_launch(record, spec)?;
         self.current_record_in(id, Some(&routine.id))
-            .ok_or_else(|| "Could not start this session.".to_string())
+            .ok_or_else(|| "Couldn't start this session.".to_string())
     }
 
     pub fn terminal_command(&self, record: &RunRecord) -> Option<(String, Vec<String>)> {
@@ -325,7 +324,7 @@ The attached file has its command, output and how to change the routine; read it
             let mut g = self.state.lock().unwrap();
             g.opening_terminals.remove(&session_id);
             let msg =
-                "Could not find this session's native transcript. Terminal continuation was not started."
+                "Couldn't find this session's native transcript. Terminal continuation was not started."
                     .to_string();
             g.last_error = Some(msg.clone());
             return Err(msg);
@@ -367,7 +366,7 @@ The attached file has its command, output and how to change the routine; read it
             spec.terminal_transcript = Some(source);
             self.start_launch(next, spec)?;
             self.current_record(session_id)
-                .ok_or_else(|| "Could not start Terminal continuation.".into())
+                .ok_or_else(|| "Couldn't start Terminal continuation.".into())
         })();
         self.state.lock().unwrap().opening_terminals.remove(&session_id);
         res
@@ -408,7 +407,7 @@ The attached file has its command, output and how to change the routine; read it
             .map_err(|e| e.to_string())?;
         let opener = self.terminal_opener_fn();
         opener(&script_file, terminal).map_err(|err| {
-            let msg = format!("Could not open the terminal: {err}");
+            let msg = format!("Couldn't open the terminal: {err}");
             self.state.lock().unwrap().last_error = Some(msg.clone());
             msg
         })
