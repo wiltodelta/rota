@@ -73,7 +73,8 @@ pub fn build_run_ended_payload(
     routine: &Routine,
     notify_on_success: bool,
 ) -> Option<NotificationPayload> {
-    let success_notifies = notify_on_success && !routine.quiet;
+    let quiet = routine.quiet && !record.has_user_interaction();
+    let success_notifies = notify_on_success && !quiet;
     if !record.outcome.is_failure() && !(record.outcome == RunOutcome::Succeeded && success_notifies) {
         return None;
     }

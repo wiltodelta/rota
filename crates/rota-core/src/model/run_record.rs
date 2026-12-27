@@ -222,6 +222,9 @@ pub struct RunRecord {
     pub resumes: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_state: Option<TerminalState>,
+    /// Whether the user has written into this session, ending a quiet routine's failure-only mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_interacted: Option<bool>,
 }
 
 impl RunRecord {
@@ -270,6 +273,7 @@ impl RunRecord {
             questions: None,
             resumes: None,
             terminal_state: None,
+            user_interacted: None,
         }
     }
 
@@ -384,6 +388,21 @@ impl RunRecord {
 
     pub fn can_mark_unread(&self) -> bool {
         self.is_finished_session() && !self.is_unread()
+    }
+
+    /// Whether the user has written into this session, ending a quiet routine's failure-only mode.
+    pub fn has_user_interaction(&self) -> bool {
+        self.user_interacted == Some(true)
+    }
+
+    /// Records that the user spoke in this session and refreshes attention from open questions.
+    /// Returns whether either field changed.
+    pub fn note_user_interaction(&mut self) -> bool {
+        let prev_interacted = self.user_interacted;
+        let prev_attention = self.attention.clone();
+        self.user_interacted = Some(true);
+        self.refresh_attention();
+        self.user_interacted != prev_interacted || self.attention != prev_attention
     }
 
     /// Shows the model and effort a session reported, from the item it named on.

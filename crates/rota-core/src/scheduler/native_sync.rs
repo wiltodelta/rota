@@ -195,7 +195,7 @@ impl Scheduler {
                 r.apply_configuration(configuration);
             }
             if imported.user_spoke {
-                r.refresh_attention();
+                r.note_user_interaction();
             }
             true
         });

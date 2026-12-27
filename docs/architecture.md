@@ -175,10 +175,16 @@ flowchart LR
   these banners visible until dismissed. Withdrawal also removes informational
   notices from Notification Center, and only runs while Rota is running.
 - A routine's `quiet` flag (Notify only on failure) overrides Notify on normal
-  completion for that routine: `Notifier.runEnded` and `build_run_ended_payload`
-  drop its success notice, and `finish_run` stamps `readAt` with `endedAt` on a
-  `Succeeded` outcome without attention, so the session never counts as unread.
-  Failures, skips, pauses, questions and `notify_user` notices are unchanged.
+  completion for unattended sessions of that routine: `Notifier.runEnded` and
+  `build_run_ended_payload` drop its success notice, and `finish_run` stamps
+  `readAt` with `endedAt` on a `Succeeded` outcome without attention, so the
+  session never counts as unread. Once the user writes into a session (chat
+  message, question answer, shell discussion, terminal input, or continuing the
+  session outside Rota), `RunRecord.user_interacted` (`userInteracted`) is set
+  and persists across continuations and cross-harness restarts; that session
+  then uses normal completion notifications and unread tracking, while later
+  unattended runs of the routine stay quiet. Failures, skips, pauses, questions
+  and `notify_user` notices are unchanged.
 - `AgentQuestion` normalizes native questions, plan approvals and MCP forms/URL
   requests. `RunEvents.question` registers the request with the scheduler,
   persists its fields in `RunRecord.questions`, marks the session as needing

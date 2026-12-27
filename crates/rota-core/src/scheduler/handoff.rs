@@ -161,6 +161,7 @@ impl Scheduler {
         };
         self.launch_fresh(&routine, harness, model, effort, |rec| {
             rec.original_request = Some(orig_req);
+            rec.user_interacted = source.user_interacted;
             Ok(handoff)
         })
     }
@@ -192,6 +193,7 @@ impl Scheduler {
         };
         self.launch_fresh(&routine, harness, model, effort, |discussion| {
             discussion.discussed_session_id = Some(stored.id);
+            discussion.user_interacted = Some(true);
             let file = self
                 .history
                 .attachments(discussion)

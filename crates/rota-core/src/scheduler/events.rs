@@ -76,7 +76,7 @@ impl Scheduler {
                 if let Some(s) = w_ti.upgrade()
                     && s.is_current_launch(run_id, launch_id)
                 {
-                    let _ = s.dismiss_attention(run_id);
+                    s.record_terminal_input(run_id);
                 }
             }),
             undelivered: Arc::new(move |msg| {
@@ -128,6 +128,10 @@ impl Scheduler {
         }
     }
 
+    fn record_terminal_input(&self, run_id: Uuid) {
+        self.edit_record(run_id, None, EditScope::Active, RunRecord::note_user_interaction);
+    }
+
     fn mark_reconciliation_required(&self, run_id: Uuid) {
         self.edit_record(run_id, None, EditScope::Active, |rec| {
             rec.needs_reconciliation = Some(true);
@@ -159,8 +163,13 @@ impl Scheduler {
         };
         record.outcome = outcome.clone();
         record.ended_at = Some(self.now());
-        // A quiet routine's success needs no look: file it as read unless the agent asked for one.
-        if quiet && outcome == RunOutcome::Succeeded && record.attention.is_none() {
+        // A quiet routine's unattended success needs no look: file it as read unless the agent
+        // asked for one or the user has already written into this session.
+        if quiet
+            && !record.has_user_interaction()
+            && outcome == RunOutcome::Succeeded
+            && record.attention.is_none()
+        {
             record.read_at = record.ended_at;
         }
         self.save_record(&record);

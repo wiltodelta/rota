@@ -114,7 +114,7 @@ impl Scheduler {
         let Some(reply) = reply else {
             return Err("This question is no longer waiting for an answer.".to_string());
         };
-        self.resolve_question(question_id, session_id);
+        self.resolve_question_inner(question_id, session_id, true);
         reply(answer);
         self.current_record(session_id)
             .ok_or_else(|| "No session found.".to_string())
@@ -156,6 +156,7 @@ impl Scheduler {
         let text = QuestionReceipt::message(question, answer);
         let removes_question = record.harness != Harness::Codex;
         let delivered = self.deliver_message(&text, record, |next| {
+            next.user_interacted = Some(true);
             if removes_question {
                 if let Some(qs) = &mut next.questions {
                     qs.retain(|q| q.id != question.id);
@@ -186,6 +187,10 @@ impl Scheduler {
     }
 
     pub fn resolve_question(&self, id: &str, run_id: Uuid) {
+        self.resolve_question_inner(id, run_id, false);
+    }
+
+    fn resolve_question_inner(&self, id: &str, run_id: Uuid, user_interacted: bool) {
         {
             let mut g = self.state.lock().unwrap();
             if let Some(s) = g.question_deliveries.get_mut(&run_id) {
@@ -197,14 +202,21 @@ impl Scheduler {
         }
         let now = self.now();
         self.edit_record(run_id, None, EditScope::Any, |record| {
-            if !record.has_question(id) {
+            let had_question = record.has_question(id);
+            let marks_user = user_interacted && !record.has_user_interaction();
+            if !had_question && !marks_user {
                 return false;
             }
-            record.updated_at = Some(now);
-            if let Some(qs) = &mut record.questions {
-                qs.retain(|q| q.id != id);
+            if marks_user {
+                record.user_interacted = Some(true);
             }
-            record.refresh_attention();
+            if had_question {
+                record.updated_at = Some(now);
+                if let Some(qs) = &mut record.questions {
+                    qs.retain(|q| q.id != id);
+                }
+                record.refresh_attention();
+            }
             true
         });
     }

@@ -113,6 +113,10 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     public var resumes: Int?
     /// Present for terminal-owned continuations, including interrupted ones.
     public var terminalState: TerminalState?
+    /// Whether the user has written into this session, ending a quiet routine's failure-only mode.
+    public var userInteracted: Bool?
+
+    public var hasUserInteraction: Bool { userInteracted == true }
 
     /// A finished turn that asked something is not done from the user's side.
     public var awaitsReply: Bool { outcome == .succeeded && questions?.isEmpty == false }

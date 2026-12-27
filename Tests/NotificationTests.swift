@@ -74,6 +74,32 @@ final class NotificationTests: XCTestCase {
         record.outcome = .failed(exitCode: 1)
         notifier.runEnded(record, routine: routine)
         XCTAssertEqual(bodies.count, 1)
+
+        // Once the user writes into the session, quiet mode stops applying to it.
+        record.outcome = .succeeded
+        record.userInteracted = true
+        notifier.runEnded(record, routine: routine)
+        XCTAssertEqual(bodies.count, 2)
+
+        notifier.notifyOnSuccess = { false }
+        notifier.runEnded(record, routine: routine)
+        XCTAssertEqual(bodies.count, 2)
+    }
+
+    func testRunRecordDecodesWithoutAndWithUserInteracted() throws {
+        var record = RunRecord(routineID: "sample", trigger: .manual, harness: .codex,
+                               startedAt: Date(timeIntervalSince1970: 0), outcome: .succeeded)
+        XCTAssertFalse(record.hasUserInteraction)
+        let encodedWithout = try JSONEncoder().encode(record)
+        let decodedWithout = try JSONDecoder().decode(RunRecord.self, from: encodedWithout)
+        XCTAssertNil(decodedWithout.userInteracted)
+        XCTAssertFalse(decodedWithout.hasUserInteraction)
+
+        record.userInteracted = true
+        let encodedWith = try JSONEncoder().encode(record)
+        let decodedWith = try JSONDecoder().decode(RunRecord.self, from: encodedWith)
+        XCTAssertEqual(decodedWith.userInteracted, true)
+        XCTAssertTrue(decodedWith.hasUserInteraction)
     }
 
     func testFailedDeliveryDoesNotScheduleRemoval() {

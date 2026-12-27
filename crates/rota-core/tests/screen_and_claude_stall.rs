@@ -207,3 +207,42 @@ fn claude_prompt_with_replaced_tabs_is_shown_once() {
     let text = std::fs::read_to_string(&log).expect("read log");
     assert!(!text.contains("[you]"));
 }
+
+#[test]
+fn claude_interactive_emits_terminal_input_only_for_follow_up_typed_in_terminal() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = TempDir::new("rota-term-input-claude");
+    let mut spec = spec(dir.path(), Path::new("/bin/false"), LaunchMode::ClaudeInteractive);
+    spec.prompt = "Initial prompt".into();
+    let inputs = Arc::new(AtomicUsize::new(0));
+    let inputs_in = Arc::clone(&inputs);
+    let mut events = RunEvents::new(|_| {}, |_| {});
+    events.terminal_input = Arc::new(move || {
+        inputs_in.fetch_add(1, Ordering::SeqCst);
+    });
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&spec.log)
+        .expect("open log");
+    let journal = RunJournal::new(file, events, None, None);
+    let run = ClaudeInteractiveRun::new_for_test(
+        spec,
+        Arc::clone(&journal),
+        "synthetic",
+        dir.path(),
+        Arc::new(|| 0.0),
+    );
+
+    let initial = json!({"type": "user", "message": {"role": "user", "content": "Initial prompt"}});
+    run.handle_entry(&serde_json::to_vec(&initial).unwrap());
+    assert_eq!(inputs.load(Ordering::SeqCst), 0);
+
+    let typed = json!({"type": "user", "message": {"role": "user", "content": "Typed in terminal"}});
+    run.handle_entry(&serde_json::to_vec(&typed).unwrap());
+    assert_eq!(inputs.load(Ordering::SeqCst), 1);
+
+    journal.finish(RunOutcome::Succeeded);
+}

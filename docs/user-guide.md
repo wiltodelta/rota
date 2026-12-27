@@ -276,9 +276,13 @@ The daily check still runs in Shell.
   missed slot is skipped; click one to open its session or routine. Completed runs notify too if you ask for it. A routine
   whose last five scheduled runs failed pauses itself and says so. Turn on
   **Notify only on failure** for a routine you look at only when it breaks,
-  such as a health check or a data refresh: its completed runs post no
+  such as a health check or a data refresh: its unattended completed runs post no
   notification and arrive already read, so they stay out of the Unread filter
-  and the Dock badge. Its failures, questions and agent notices still notify
+  and the Dock badge. Once you write into one of those sessions (in chat, by
+  answering a question, in Terminal, or by asking an agent about a Shell run),
+  that session switches back to normal completion notifications and unread
+  tracking, while future unattended runs of the routine stay quiet. Failures,
+  questions and agent notices still notify
   (`rota update <id> --quiet`, or `quiet` in the MCP routine tools).
   In System Settings > Notifications > Rota, select the **Persistent** alert
   style so questions and problems stay visible until dismissed. macOS applies

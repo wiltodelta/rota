@@ -1,6 +1,7 @@
 //! Regression tests for scheduler state shared between runner and control-socket threads.
 
 mod native_sync;
+mod quiet;
 mod races;
 mod reconnect;
 mod scheduling;
@@ -10,11 +11,12 @@ use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use rota_platform::NotificationPayload;
 use uuid::Uuid;
 
 use crate::model::{Harness, Routine};
 use crate::runners::{LaunchError, LaunchSpec, RoutineLaunching, RunControl, RunEvents};
-use crate::scheduler::Scheduler;
+use crate::scheduler::{Scheduler, SchedulerNotifier};
 use crate::storage::StorageLocation;
 
 pub(super) type SendHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -92,10 +94,22 @@ impl RoutineLaunching for FakeLauncher {
     }
 }
 
+#[derive(Default)]
+pub(super) struct RecordingNotifier {
+    pub payloads: Mutex<Vec<NotificationPayload>>,
+}
+
+impl SchedulerNotifier for RecordingNotifier {
+    fn notify(&self, payload: NotificationPayload) {
+        self.payloads.lock().unwrap().push(payload);
+    }
+}
+
 pub(super) struct Harnessed {
     pub tmp: TempDir,
     pub sched: Arc<Scheduler>,
     pub launcher: Arc<FakeLauncher>,
+    pub notifier: Arc<RecordingNotifier>,
     pub clock: Arc<Mutex<Timestamp>>,
 }
 
@@ -104,8 +118,9 @@ impl Harnessed {
         let tmp = TempDir::new();
         let location = StorageLocation::new(tmp.0.join("root"), tmp.0.join("logs"));
         let launcher = Arc::new(FakeLauncher::default());
+        let notifier = Arc::new(RecordingNotifier::default());
         let clock = Arc::new(Mutex::new("2026-10-09T09:00:00Z".parse::<Timestamp>().unwrap()));
-        let sched = Scheduler::new(location, launcher.clone(), None).unwrap();
+        let sched = Scheduler::new(location, launcher.clone(), Some(notifier.clone())).unwrap();
         sched.set_time_zone(TimeZone::UTC);
         let clock_ref = Arc::clone(&clock);
         sched.set_clock(Arc::new(move || *clock_ref.lock().unwrap()));
@@ -115,6 +130,7 @@ impl Harnessed {
             tmp,
             sched,
             launcher,
+            notifier,
             clock,
         }
     }

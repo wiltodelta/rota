@@ -153,6 +153,26 @@ impl ClaudeInteractiveRun {
         }
     }
 
+    fn record_user_entry(&self, text: &str, check_initial_prompt: bool) {
+        let from_terminal = {
+            let mut g = self.state.lock().unwrap();
+            if check_initial_prompt {
+                let is_initial = g.prompt_pending && Outgoing::same_text(text, &self.spec.prompt);
+                g.prompt_pending = false;
+                if is_initial {
+                    return;
+                }
+            }
+            let from_terminal = g.unanswered == 0;
+            g.unanswered = g.unanswered.saturating_sub(1);
+            from_terminal
+        };
+        self.journal.record(TranscriptItemKind::User, text);
+        if from_terminal {
+            self.journal.terminal_input();
+        }
+    }
+
     pub fn handle_entry(&self, data: &[u8]) {
         let obj = serde_json::from_slice::<Value>(data).ok();
         let entry = obj
@@ -177,28 +197,8 @@ impl ClaudeInteractiveRun {
             self.dialogs.track(o, entry.moves_on());
         }
         match entry {
-            ClaudeTranscript::User(text) => {
-                let skip = {
-                    let mut g = self.state.lock().unwrap();
-                    if g.prompt_pending && Outgoing::same_text(&text, &self.spec.prompt) {
-                        g.prompt_pending = false;
-                        true
-                    } else {
-                        g.prompt_pending = false;
-                        g.unanswered = g.unanswered.saturating_sub(1);
-                        false
-                    }
-                };
-                if !skip {
-                    self.journal.record(TranscriptItemKind::User, &text);
-                }
-            }
-            ClaudeTranscript::Queued(text) => {
-                let mut g = self.state.lock().unwrap();
-                g.unanswered = g.unanswered.saturating_sub(1);
-                drop(g);
-                self.journal.record(TranscriptItemKind::User, &text);
-            }
+            ClaudeTranscript::User(text) => self.record_user_entry(&text, true),
+            ClaudeTranscript::Queued(text) => self.record_user_entry(&text, false),
             ClaudeTranscript::Assistant { model, items } => {
                 let write_header = {
                     let mut g = self.state.lock().unwrap();

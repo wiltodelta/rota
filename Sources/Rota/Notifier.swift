@@ -73,7 +73,8 @@ final class Notifier: NSObject, RunNotifying, UNUserNotificationCenterDelegate {
 
     func runEnded(_ record: RunRecord, routine: Routine) {
         // A lost connection Rota is still retrying is not a failure yet.
-        guard record.showsFailure || (record.outcome == .succeeded && notifyOnSuccess() && !routine.quiet)
+        let quiet = routine.quiet && !record.hasUserInteraction
+        guard record.showsFailure || (record.outcome == .succeeded && notifyOnSuccess() && !quiet)
         else { return }
         let content = UNMutableNotificationContent()
         content.title = routine.name

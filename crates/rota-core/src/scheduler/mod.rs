@@ -370,6 +370,7 @@ open Claude Code there once and trust it to run interactively, with computer use
         record.needs_reconciliation = None;
         record.logs_missing = None;
         record.native_offset = None;
+        record.read_at = None;
         record.execution_id = Some(launch_id);
 
         {

@@ -167,7 +167,9 @@ impl Scheduler {
                     "That session cannot take a message now. Answer the blocking question first.".into(),
                 );
             }
-            if !self.deliver_message(&payload, &latest, RunRecord::refresh_attention) {
+            if !self.deliver_message(&payload, &latest, |rec| {
+                rec.note_user_interaction();
+            }) {
                 return Err(self
                     .last_error()
                     .unwrap_or_else(|| "The session did not accept the message.".to_string()));
@@ -195,7 +197,9 @@ impl Scheduler {
         if record.has_blocking_question() {
             return Err("Answer the blocking question before sending a message.".to_string());
         }
-        if !self.deliver_message(message, &record, RunRecord::refresh_attention) {
+        if !self.deliver_message(message, &record, |rec| {
+            rec.note_user_interaction();
+        }) {
             let err = self
                 .last_error()
                 .unwrap_or_else(|| "The session did not accept the message.".to_string());
