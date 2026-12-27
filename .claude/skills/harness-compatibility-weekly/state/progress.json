@@ -2,183 +2,203 @@
   "version": 1,
   "sources": {
     "codex-protocol": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "6c00a91a6121c19827301f89c3f50fdae06a71181e50c5b485086b9c259840f6",
       "url": "https://learn.chatgpt.com/docs/app-server.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "codex-models": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "9aea8a188365b61e4344c078b0d1560c833e325a4cd283f716a47c9beb31ea61",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "7e0817e6d58fcf25321294f7ea18ffad3c06df169c7a92676b5b00daa1822afd",
       "url": "https://developers.openai.com/codex/models/",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "codex-release": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "f106acee98a68546d5856f805f5561dad0440aea8966425b3c55f8dfb9dd461d",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "403ff49f7eba45496f610fa53de1d26a1b9825a5cbd55cb07c71becc51b71b1a",
       "url": "https://api.github.com/repos/openai/codex/releases/latest",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "claude-stream": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "f22605a3b7eace09b17f6b8f79285359906aa008ec0fdcbc7f2ba6abbba93bf6",
       "url": "https://code.claude.com/docs/en/agent-sdk/streaming-output.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "claude-models": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "3675e53d9c6201da753cb63e84a990b76d2a1b00e516494e5e1ea1e17516b81d",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "952e2fe188e48c4154bf0aa5bd2eac7a9785c3ae8ed753258bafae42ddc4cbbf",
       "url": "https://code.claude.com/docs/en/model-config.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "claude-release": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "7290b4d05ae49439f498fca4feda861710bbfef284aca4b91bcc9df90d50ede3",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "b62804f9ddb944b5b153a53f22ff6caf04859d21953433711049995f3f3faf0e",
       "url": "https://raw.githubusercontent.com/anthropics/claude-code/refs/heads/main/CHANGELOG.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "grok-protocol": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "fd7fbb289877dc7101648faa0d985974208152b3f11f73f40fa01efc047caece",
       "url": "https://docs.grok.com/build/cli/headless-scripting.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "grok-release": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "20cf54db415fe63a617dbd1423ae896621bb09dd1ab34f0a093e810540bf8bb9",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "e7925f0146e5e6e6d0ea26d75b35cef21d7fda2db225d9f09ec0a760a1c94655",
       "url": "https://x.ai/changelog/build",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "acp-content": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "1c8a2246b5d891dfb1e920ff4ec010c910e4cf3ed83f97f293446e479ec8385c",
       "url": "https://agentclientprotocol.com/protocol/v1/content.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "acp-tools": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "6fe5c875e611d74485d977df65174f4a29285c25f6b7e4d7fed4723731133ea8",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "d5319c316ea0bea6181f07fb19fb3ba198c7410060429a60aacd3f4ec8263679",
       "url": "https://agentclientprotocol.com/protocol/v1/tool-calls.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "antigravity-protocol": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "387c7aaa00fd7aa8af00b5d79d83dbd6983852d2e85bcd0fb05aa3b2eba615a1",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "fe8453e9421cfab4d368cbfc7b47d37bdb89ba5cd4c7f2e52fb94cd06c82cd65",
       "url": "https://antigravity.google/docs/cli/headless/",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "antigravity-models": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "395eaee35ef75895ea2dcd12fd370c652d8d861a20aa1f4f7cd4ae7dc056f7b3",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "ed460efd504037caaebf88a05b86193f99a368b181c4067999b809e4dc4fa178",
       "url": "https://antigravity.google/docs/models/",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "antigravity-release": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "213e73e91ff840a34e01f134515414ec41f910ac63d792e569306e8a29cfa0a2",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "267315c6ba0f067422e4fe95cd961d1eb40737124fdd03d40d4589083648e4b6",
       "url": "https://raw.githubusercontent.com/google-antigravity/antigravity-cli/refs/heads/main/CHANGELOG.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "installed-claude": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "71b7ff075c65838bcf45c1308c611674b68b5128ba2c567a153a8f2c8c1c78b2",
-      "version": "2.1.353",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "efc382450e6996bcc15c003b4857e134acb17232e11b03d32788982f8e5a9346",
+      "version": "2.1.358",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "installed-codex": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "8698b554f687302f704fabd4f24b28c9ab26578670b34bc5219d28f081fb49ba",
-      "version": "0.179.0",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "edc3907eb15c5bcca1c540a92b3f09f9850e6d689e505e5d071eec511a2bb91d",
+      "version": "0.180.0",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "installed-grok": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "2867434aa755db7861cefc3fa66d10198ed474d22feb9121ad8d0afbaea93b56",
-      "version": "1.0.112",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "af4c4349b4f4c8fa2926fe2d7aff3f41aec9fc61438becdc522586c6c37eb1e8",
+      "version": "1.0.116",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "installed-antigravity": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "046d9489199fd837285396fecaea8449f183d2e3d31605d76b2e8d5427a683be",
-      "version": "1.6.1",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "ec660cba1b020af63b247cfb393f524a3667a47668c40879049dcd0ff0829ac4",
+      "version": "1.6.4",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "grok-cli": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "2e71e73f0f357867f18e16bb1fd136394d5180f498a2d6409afde81cd9b40fcf",
       "url": "https://docs.grok.com/build/cli/reference.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "pi-protocol": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "0561c7c03aaa033e14e2bd8ea6d5a458bd11b08bbfc16bc29f2271c3dff52080",
       "url": "https://raw.githubusercontent.com/earendil-works/pi/refs/heads/main/packages/coding-agent/docs/rpc-commands.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "pi-events": {
-      "checked_at": "2026-12-20T19:07Z",
+      "checked_at": "2026-12-27T19:06Z",
       "sha256": "079c280eedf6055c4a921a891569ad2c21355b6b29429e7ffbfc9e8970d27cd1",
       "url": "https://raw.githubusercontent.com/earendil-works/pi/refs/heads/main/packages/coding-agent/docs/json.md",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "pi-release": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "6e2544099ad7dc41b81fea144be1fadfc6c5733dc7f5a9c2a491b80ebb480652",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "aab89962f4bbfed3c8e02c286097c366c85a5415f7728fa05d54130c6fed781f",
       "url": "https://api.github.com/repos/earendil-works/pi/releases/latest",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     },
     "installed-pi": {
-      "checked_at": "2026-12-20T19:07Z",
-      "sha256": "fa9b27f0c26a6c502db698c32d512501463786749e468d27bec695e1d8362cf8",
-      "version": "1.10.0",
+      "checked_at": "2026-12-27T19:06Z",
+      "sha256": "92441ad9001a48c76868e3d322b0104dd6dfe7371f8d8aa68aa34df773e124dd",
+      "version": "1.12.0",
       "status": "reviewed",
       "failures": 0,
-      "reviewed_at": "2026-12-20T19:07Z"
+      "reviewed_at": "2026-12-27T19:06Z"
     }
   },
   "runs": [
+    {
+      "checked_at": "2026-12-27T19:06Z",
+      "reviewed": [
+        "acp-tools",
+        "antigravity-models",
+        "antigravity-protocol",
+        "antigravity-release",
+        "claude-models",
+        "claude-release",
+        "codex-models",
+        "codex-release",
+        "grok-release",
+        "installed-antigravity",
+        "installed-claude",
+        "installed-codex",
+        "installed-grok",
+        "installed-pi",
+        "pi-release"
+      ]
+    },
     {
       "checked_at": "2026-12-20T19:07Z",
       "reviewed": [
