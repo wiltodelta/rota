@@ -55,10 +55,12 @@ impl RunHistory {
         let path = self.file(&record.routine_id);
         let mut records = read_json_file::<Vec<RunRecord>>(&path)?.unwrap_or_default();
         if let Some(existing) = records.iter_mut().find(|r| r.id == record.id) {
+            // Only a new record applies the limits, so an edit such as unpinning never deletes one.
             *existing = record.clone();
-        } else {
-            records.insert(0, record.clone());
+            records.sort_by_key(|a| std::cmp::Reverse(a.started_at));
+            return atomic_write_json(&path, &records);
         }
+        records.insert(0, record.clone());
         records.sort_by_key(|a| std::cmp::Reverse(a.started_at));
 
         let mut sessions = 0usize;
@@ -67,6 +69,7 @@ impl RunHistory {
         for item in &records {
             if item.outcome == RunOutcome::Running
                 || item.needs_reconciliation == Some(true)
+                || item.pinned == Some(true)
                 || item.questions.as_ref().is_some_and(|qs| !qs.is_empty())
             {
                 retained.push(item.clone());

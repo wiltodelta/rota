@@ -94,6 +94,9 @@ public struct RunRecord: Codable, Identifiable, Equatable, Sendable {
     public var discussedSessionID: UUID?
     /// When the user last looked at the session; it is unread if it ended after that.
     public var readAt: Date?
+    /// Kept at the top of the sessions, and in history past the limit, until the user unpins it.
+    public var pinned: Bool?
+    public var isPinned: Bool { pinned == true }
     /// What the session asked the user through `rota notify --needs-reply`, until
     /// the user answers in its chat or dismisses it.
     public var attention: String?

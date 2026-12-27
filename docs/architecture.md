@@ -639,6 +639,11 @@ flowchart LR
   Opening a window clears the cached badge before entering regular activation
   policy and reapplies the current count after showing the window. A label set
   while accessory can remain stored without appearing on the new Dock icon.
+- `Scheduler.setPinned` sets `RunRecord.pinned` on a running or finished session. `SessionGroup`
+  lists pinned sessions, most recently active first, under Pinned above the days, and the
+  session filter applies to them too. `PinButton` offers it in the Session menu
+  (Shift-Command-P) and the row's context menu. A pinned row names its date when it is not today's.
+  The pin stays with the session: Restart With opens an unpinned one.
 - Quitting with runs going asks first (`applicationShouldTerminate`), then
   `stopAll` stops each the way Stop does and the app waits up to five seconds
   for them to end. Without that a Shell run's `screen` outlived Rota while its
@@ -655,7 +660,9 @@ flowchart LR
   0.1's `timeoutMinutes`: `Routine.init(from:)` reads its 60, the default, as
   no limit and keeps any other value. An overlap is still skipped, so a long run never stacks.
 - `RunHistory` keeps the last 50 finished sessions and 50 skipped slots per
-  routine, plus every running session and every session with pending questions. It writes the retained history before
+  routine, plus every running or pinned session and every session with pending questions.
+  Only a new record applies the limits: an edit never drops one, so a session unpinned past the
+  limit stays until the routine's next run or skipped slot. It writes the retained history before
   deleting dropped logs, preserving any log still referenced by a retained
   record. Updates refuse unreadable history rather than replacing it with an
   empty collection. New log filenames include the run UUID as well as the
@@ -836,7 +843,7 @@ Arrow keys retain single-category navigation.
 `SessionFilter` evaluates normalized record states for every harness, including
 both Claude modes and terminal continuations. All Sessions is the initial filter
 for each launch. Explicit filter changes preserve a matching selection, choose
-the first matching session, or clear an empty result. Live changes keep the open
+the most recently active matching session, or clear an empty result. Live changes keep the open
 session pinned until the next selection, so reading an unread session does not
 automatically open and mark the remaining unread sessions. External destinations
 reset a filter that would otherwise hide the requested session; returning from

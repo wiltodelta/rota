@@ -245,6 +245,7 @@ fn questions_parallel_sessions_unread_counts_and_synchronous_completion() {
     assert_eq!(sched.unread_and_attention_counts(), (0, 0));
     sched.mark_unread(older.id).unwrap();
     assert_eq!(sched.unread_and_attention_counts(), (1, 0));
+    assert_eq!(sched.set_pinned(older.id, true).unwrap().pinned, Some(true));
 
     // Start newer session while continuing older session in parallel!
     *clock.lock().unwrap() = "2026-10-09T10:00:00Z".parse().unwrap();
@@ -253,6 +254,10 @@ fn questions_parallel_sessions_unread_counts_and_synchronous_completion() {
     sched.send_message(older.id, "Continue older", &[]).unwrap();
     assert!(sched.is_session_active(older.id));
     assert!(sched.is_session_active(newer.id));
+    // A pin outlives the next run, and a running session can be unpinned.
+    assert_eq!(sched.current_record(older.id).unwrap().pinned, Some(true));
+    sched.set_pinned(older.id, false).unwrap();
+    assert_eq!(sched.current_record(older.id).unwrap().pinned, None);
     (launcher.events.lock().unwrap()[1].configuration)(SessionConfiguration::new(
         Some("model-new".into()),
         None,

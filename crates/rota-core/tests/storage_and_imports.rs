@@ -141,6 +141,46 @@ fn history_retains_running_and_questions_and_separates_skips_from_sessions() {
 }
 
 #[test]
+fn history_keeps_pinned_sessions_and_only_a_new_run_applies_the_limit() {
+    let tmp = TempDir::new();
+    let history = RunHistory::new(tmp.location());
+    let finished = |i: i64| {
+        let t = Timestamp::from_second(1_790_000_000 + i * 60).unwrap();
+        let mut record = RunRecord::new(
+            "digest",
+            RunTrigger::Manual,
+            Harness::Codex,
+            t,
+            RunOutcome::Succeeded,
+        );
+        record.ended_at = Some(t);
+        record
+    };
+    let limit = i64::try_from(RunHistory::LIMIT).unwrap();
+    let mut pinned = finished(0);
+    pinned.pinned = Some(true);
+    history.upsert(&pinned).unwrap();
+    for i in 1..=limit + 1 {
+        history.upsert(&finished(i)).unwrap();
+    }
+    let kept = |id| history.records("digest").iter().any(|r| r.id == id);
+    assert!(kept(pinned.id));
+    assert_eq!(history.records("digest").len(), RunHistory::LIMIT + 1);
+
+    pinned.pinned = None;
+    history.upsert(&pinned).unwrap();
+    let mut other = history.records("digest").remove(0);
+    other.read_at = other.ended_at;
+    history.upsert(&other).unwrap();
+    assert!(
+        kept(pinned.id),
+        "neither unpinning nor another edit deletes the session"
+    );
+    history.upsert(&finished(limit + 2)).unwrap();
+    assert!(!kept(pinned.id), "the next run applies the limit again");
+}
+
+#[test]
 fn close_orphans_marks_interrupted_and_handles_blocking_vs_async_questions() {
     let tmp = TempDir::new();
     let history = RunHistory::new(tmp.location());

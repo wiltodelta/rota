@@ -57,6 +57,16 @@ final class PerformanceTests: XCTestCase {
         XCTAssertEqual(scheduler.allRecords().first { $0.id == records[0].id }?.isUnread, true)
     }
 
+    func testPinningReachesTheSessionList() async throws {
+        let (scheduler, records) = try await scheduler(in: temporaryFolder())
+        let pinned = await scheduler.setPinned(true, records[0]).value
+        XCTAssertTrue(pinned)
+        XCTAssertEqual(scheduler.allRecords().filter(\.isPinned).map(\.id), [records[0].id])
+        let unpinned = await scheduler.setPinned(false, records[0]).value
+        XCTAssertTrue(unpinned)
+        XCTAssertFalse(scheduler.allRecords().contains(where: \.isPinned))
+    }
+
     func testAChangeFromOutsideTheInterfaceArrives() async throws {
         let folder = try temporaryFolder()
         let (scheduler, records) = try await scheduler(in: folder)

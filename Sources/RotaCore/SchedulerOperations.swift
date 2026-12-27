@@ -150,6 +150,11 @@ extension Scheduler {
         return perform("markUnread", params: ["id": record.id.uuidString])
     }
 
+    @discardableResult
+    public func setPinned(_ pinned: Bool, _ record: RunRecord) -> Task<Bool, Never> {
+        perform("setPinned", params: ["id": record.id.uuidString, "pinned": pinned])
+    }
+
     public var unreadCount: Int {
         _ = historyVersion
         return allRecords().filter(\.isUnread).count

@@ -211,6 +211,9 @@ pub struct RunRecord {
     pub discussed_session_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
     pub read_at: Option<Timestamp>,
+    /// Kept at the top of the sessions and out of retention until the user unpins it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attention: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,6 +265,7 @@ impl RunRecord {
             original_request: None,
             discussed_session_id: None,
             read_at: None,
+            pinned: None,
             attention: None,
             questions: None,
             resumes: None,

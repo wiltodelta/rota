@@ -168,6 +168,13 @@ fn apply_seams(scheduler: &Scheduler, seams: &Map<String, Value>) {
     }
 }
 
+fn parse_bool_field(params: &Map<String, Value>, key: &str) -> Result<bool, String> {
+    params
+        .get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| format!("Missing {key}."))
+}
+
 fn parse_uuid_field(params: &Map<String, Value>, key: &str) -> Result<Uuid, String> {
     let raw = params
         .get(key)
@@ -221,10 +228,7 @@ fn dispatch_method(
         "saveRoutine" => to_json(scheduler.save_routine(take_field(params, "routine")?)?),
         "setEnabled" => {
             let id = params.get("id").and_then(Value::as_str).ok_or("Missing id.")?;
-            let enabled = params
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .ok_or("Missing enabled.")?;
+            let enabled = parse_bool_field(params, "enabled")?;
             to_json(scheduler.set_enabled(id, enabled)?)
         }
         "deleteRoutine" => {
@@ -263,6 +267,10 @@ fn dispatch_method(
         }
         "markRead" => to_json(scheduler.mark_read(parse_uuid_field(params, "id")?)?),
         "markUnread" => to_json(scheduler.mark_unread(parse_uuid_field(params, "id")?)?),
+        "setPinned" => to_json(scheduler.set_pinned(
+            parse_uuid_field(params, "id")?,
+            parse_bool_field(params, "pinned")?,
+        )?),
         "dismissAttention" => to_json(scheduler.dismiss_attention(parse_uuid_field(params, "id")?)?),
         "configureSession" => to_json(scheduler.configure_session(
             parse_uuid_field(params, "id")?,

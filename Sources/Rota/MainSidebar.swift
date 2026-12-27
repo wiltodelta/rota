@@ -46,7 +46,7 @@ struct MainSidebar: View {
                             .selectionDisabled()
                             .accessibilityIdentifier("sessionFilterEmpty")
                     }
-                    ForEach(DayGroup.group(visible), id: \.title) { group in
+                    ForEach(SessionGroup.group(visible), id: \.title) { group in
                         Text(group.title)
                             .interfaceFont(.caption)
                             .foregroundStyle(Color.secondaryText)
@@ -270,6 +270,7 @@ private struct SessionRow: View {
             }
         }
         .contextMenu {
+            PinButton(model: model, record: record)
             ReadMarkButton(model: model, record: record)
             Divider()
             Button("Delete Session…", role: .destructive) { model.sessionToDelete = record }
@@ -288,8 +289,10 @@ private struct SessionRow: View {
     }
 
     private var details: String {
-        var parts = [record.harness.title, record.lastActivityAt.formatted(date: .omitted, time: .shortened),
-                     record.statusTitle]
+        // A pinned session has no day heading above it to say when an earlier time was.
+        let time: Date.FormatStyle = record.isPinned && !Calendar.current.isDateInToday(record.lastActivityAt)
+            ? .dateTime.month(.abbreviated).day().hour().minute() : .dateTime.hour().minute()
+        var parts = [record.harness.title, record.lastActivityAt.formatted(time), record.statusTitle]
         if record.trigger == .catchUp { parts.insert(RunRecord.lateTitle, at: 1) }
         return parts.joined(separator: " \u{00B7} ")
     }

@@ -14,8 +14,8 @@ enum SidebarItem: Hashable {
     }
 }
 
-/// Routines stay above the growing session history, which is grouped by day
-/// with the most recently active sessions first.
+/// Routines stay above the growing session history: pinned sessions, then days,
+/// each with the most recently active sessions first.
 struct MainWindow: View {
     @Environment(\.interfaceScale) private var metrics
     @Environment(AppModel.self) private var model
@@ -283,14 +283,15 @@ extension Color {
     }
 }
 
-/// Sessions grouped the way a chat app does: Today, Yesterday, then by date.
-struct DayGroup {
+/// Sessions grouped the way a chat app does: Pinned, Today, Yesterday, then by date.
+struct SessionGroup {
     let title: String
     var records: [RunRecord]
 
-    static func group(_ records: [RunRecord], calendar: Calendar = .current, now: Date = .now) -> [DayGroup] {
-        var groups: [DayGroup] = []
-        for record in records {
+    static func group(_ records: [RunRecord], calendar: Calendar = .current, now: Date = .now) -> [SessionGroup] {
+        let pinned = records.filter(\.isPinned)
+        var groups = pinned.isEmpty ? [] : [SessionGroup(title: "Pinned", records: pinned)]
+        for record in records where !record.isPinned {
             let title: String
             if calendar.isDate(record.lastActivityAt, inSameDayAs: now) {
                 title = "Today"
@@ -303,7 +304,7 @@ struct DayGroup {
             if groups.last?.title == title {
                 groups[groups.count - 1].records.append(record)
             } else {
-                groups.append(DayGroup(title: title, records: [record]))
+                groups.append(SessionGroup(title: title, records: [record]))
             }
         }
         return groups

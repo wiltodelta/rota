@@ -167,6 +167,8 @@ struct SessionCommands: Commands {
                 .disabled(record?.showsAttentionBanner != true)
             ReadMarkButton(model: model, record: record)
                 .keyboardShortcut("u", modifiers: [.command, .shift])
+            PinButton(model: model, record: record)
+                .keyboardShortcut("p", modifiers: [.command, .shift])
             Menu("Quick Replies") {
                 let replies = model.settings.sendableReplies
                 let canSend = record.map(model.scheduler.acceptsMessage) ?? false
@@ -201,5 +203,17 @@ struct ReadMarkButton: View {
             Button("Mark as Unread") { record.map(model.scheduler.markUnread) }
                 .disabled(record?.canMarkUnread != true)
         }
+    }
+}
+
+/// Pin Session keeps a session above the days while the user works in it; Unpin Session returns it.
+struct PinButton: View {
+    let model: AppModel
+    let record: RunRecord?
+
+    var body: some View {
+        let pinned = record?.isPinned == true
+        Button(pinned ? "Unpin Session" : "Pin Session") { record.map { model.scheduler.setPinned(!pinned, $0) } }
+            .disabled(record == nil)
     }
 }

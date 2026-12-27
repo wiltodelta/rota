@@ -31,6 +31,16 @@ impl Scheduler {
         Ok(self.update_stored_read_at(&record, None))
     }
 
+    /// Pins a session, running or finished, or unpins it.
+    pub fn set_pinned(&self, session_id: Uuid, pinned: bool) -> Result<RunRecord, String> {
+        let pinned = pinned.then_some(true);
+        self.edit_record(session_id, None, EditScope::Any, |record| {
+            std::mem::replace(&mut record.pinned, pinned) != pinned
+        })
+        .map(|(record, _)| record)
+        .ok_or_else(|| format!("No session {session_id}."))
+    }
+
     fn update_stored_read_at(&self, record: &RunRecord, read_at: Option<jiff::Timestamp>) -> RunRecord {
         self.edit_record(record.id, Some(&record.routine_id), EditScope::Any, |stored| {
             stored.read_at = read_at;

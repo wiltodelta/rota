@@ -156,7 +156,7 @@ The daily check still runs in Shell.
   any other), or in the macOS default terminal, the one that opens executables
   (iTerm2 after "Make iTerm2 Default Term"). iTerm2 asks "OK to run" before
   each script until you tick "Suppress this message permanently" once. The last
-  50 finished sessions of each routine are kept. Running sessions and unanswered questions are protected;
+  50 finished sessions of each routine are kept. Running sessions, pinned sessions and unanswered questions are protected;
   skipped slots have a separate history limit and never displace sessions.
   Each routine's session list shows the last reply or command output beside
   its date, agent, duration and status. Pending questions take precedence over
@@ -241,6 +241,10 @@ The daily check still runs in Shell.
   Session > Mark as Unread (Shift-Command-U) or Mark as Unread in the session's
   context menu. It stays unread, even while open, until you open it again or it finishes another run;
   the same command reads Mark as Read on an unread session.
+- **Pinned sessions.** To keep a session at hand while you work in it for days, choose
+  Session > Pin Session (Shift-Command-P) or Pin Session in the session's context menu.
+  It stays under Pinned above the other sessions, and in history past the 50-session limit,
+  until you choose Unpin Session. A session filter still applies to pinned sessions.
 - **Interface scale.** Settings > General scales app content from 80% to 150%.
   Rota uses bundled IBM Plex Sans for interface text.
   View > Zoom In, Zoom Out and Reset (Command-Plus, Command-Minus,
@@ -388,7 +392,7 @@ The daily check still runs in Shell.
   (Command-E), acting on the selected routine or the selected session's.
   Session > Show Routine (Shift-Command-R), Restart With, Ask Agent About Run, Quick Replies (Option-Command-1 to 9), Open or Continue in
   Terminal (Shift-Command-T), Show Log in Finder (Shift-Command-L), Show Question
-  (Shift-Command-A), Dismiss Attention (Shift-Command-D), Load Earlier Messages
+  (Shift-Command-A), Dismiss Attention (Shift-Command-D), Pin Session (Shift-Command-P), Load Earlier Messages
   (Shift-Command-E) and Delete Session… act on the open session wherever keyboard
   focus is. With macOS keyboard navigation on, Tab does not reliably move between
   the sidebar and the session's buttons (a SwiftUI limitation); these menu commands

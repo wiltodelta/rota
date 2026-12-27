@@ -126,6 +126,15 @@ wait_exists() {
     fail "element did not appear: $1"
 }
 
+wait_gone() {
+    local attempt
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        "$DRIVER" exists "$1" || return 0
+        sleep 0.2
+    done
+    return 1
+}
+
 wait_visible() {
     local attempt
     for ((attempt = 0; attempt < 30; attempt++)); do
@@ -726,8 +735,7 @@ check_keyboard_session_keys() {
     check wait_exists confirmDeleteSession
     capture 'Keyboard conversations' "$appearance-keyboard-delete"
     "$DRIVER" key escape
-    for _ in {1..30}; do "$DRIVER" exists confirmDeleteSession || break; sleep 0.2; done
-    if "$DRIVER" exists confirmDeleteSession; then fail 'Escape cancels Delete Session'; fi
+    wait_gone confirmDeleteSession || fail 'Escape cancels Delete Session'
     check "$DRIVER" exists "sidebarPreview-$keyboard_long"
     # Rows follow their preview: a one-line excerpt sits on its captions and makes a shorter row than
     # a two-line one. Measured at 100%, since the short excerpt wraps when zoomed.
@@ -760,8 +768,7 @@ check_keyboard_session_keys() {
     "$DRIVER" key delete
     check wait_exists confirmDeleteRoutine
     "$DRIVER" key escape
-    for _ in {1..30}; do "$DRIVER" exists confirmDeleteRoutine || break; sleep 0.2; done
-    if "$DRIVER" exists confirmDeleteRoutine; then fail 'Escape cancels Delete Routine'; fi
+    wait_gone confirmDeleteRoutine || fail 'Escape cancels Delete Routine'
     check "$DRIVER" exists 'routineHarness-keyboard-running'
     # The Session menu's shortcuts act on the open session wherever focus is.
     "$DRIVER" select-in routineSidebar "sidebarPreview-$keyboard_long"
@@ -773,8 +780,7 @@ check_keyboard_session_keys() {
     check wait_exists dismissAttention
     "$DRIVER" focus composer
     "$DRIVER" key shift-command-d
-    for _ in {1..30}; do "$DRIVER" exists dismissAttention || break; sleep 0.2; done
-    if "$DRIVER" exists dismissAttention; then fail 'Shift-Command-D dismisses the attention mark'; fi
+    wait_gone dismissAttention || fail 'Shift-Command-D dismisses the attention mark'
     # Mark as Unread holds while the session stays open; the same key marks it read again.
     "$DRIVER" key shift-command-u
     wait_unread "$keyboard_beta" True
@@ -783,6 +789,14 @@ check_keyboard_session_keys() {
     pass 'Shift-Command-U marks the open session unread'
     "$DRIVER" key shift-command-u
     wait_unread "$keyboard_beta" False
+    # Pin Session moves the open session under Pinned and keeps it open; the same key returns it.
+    if "$DRIVER" exists Pinned; then fail 'nothing is pinned at first'; fi
+    "$DRIVER" key shift-command-p
+    check wait_exists Pinned
+    check "$DRIVER" selected-in routineSidebar "sidebarPreview-$keyboard_beta"
+    capture 'Keyboard conversations' "$appearance-pinned-session"
+    "$DRIVER" key shift-command-p
+    wait_gone Pinned || fail 'Shift-Command-P unpins the session'
     "$DRIVER" key shift-command-r
     check wait_selected 'routineHarness-keyboard-conversations'
 }
