@@ -181,4 +181,34 @@ final class ToolGroupingTests: XCTestCase {
         ]
         XCTAssertEqual(TranscriptOrder.alignSameStepReasoning(items).map(\.id), [0, 1, 2, 3])
     }
+
+    func testDetachedToolOutputFoldsIntoCollapsedToolGroup() {
+        let items = [
+            TranscriptItem(id: 0, kind: .tool, text: "run_command ls"),
+            TranscriptItem(id: 1, kind: .agent, text: "Still running..."),
+            TranscriptItem(id: 2, kind: .output, text: "very long tool output"),
+            TranscriptItem(id: 3, kind: .status, text: "Interrupted after 11m 57s"),
+            TranscriptItem(id: 4, kind: .output, text: "late output after status")
+        ]
+        let rows = WorkRow.group(items)
+        XCTAssertEqual(rows.map(\.id), [0, 1, 2, 3, 4])
+        for id in [2, 4] {
+            let row = rows.first { $0.id == id }
+            if case .tools(let calls) = row {
+                XCTAssertEqual(calls.map(\.id), [id])
+            } else {
+                XCTFail("Expected detached output \(id) to fold into a collapsed .tools row")
+            }
+        }
+        let header = ToolCallsView.descriptor([])
+        XCTAssertEqual(header.title, "Tool output")
+        let outputOnlyChain: [WorkRow] = [
+            .tools([TranscriptItem(id: 10, kind: .output, text: "a")]),
+            .tools([TranscriptItem(id: 11, kind: .output, text: "b")]),
+            .tools([TranscriptItem(id: 12, kind: .output, text: "c")])
+        ]
+        let summary = ChatRow.chainSummary(outputOnlyChain)
+        XCTAssertEqual(summary.title, "Tool output")
+        XCTAssertEqual(summary.symbol, "wrench.and.screwdriver")
+    }
 }

@@ -244,8 +244,7 @@ impl WorkRow {
                 continue;
             }
             let item = raw.presented();
-            if item.kind.can_join_tool_group() && (item.kind == TranscriptItemKind::Tool || !calls.is_empty())
-            {
+            if item.kind.can_join_tool_group() {
                 calls.push(item);
                 continue;
             }

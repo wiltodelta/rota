@@ -100,7 +100,7 @@ enum WorkRow: Identifiable {
         var calls: [TranscriptItem] = []
         for raw in items where !raw.isEmptyReasoning {
             let item = raw.presented
-            if item.kind.canJoinToolGroup && (item.kind == .tool || !calls.isEmpty) {
+            if item.kind.canJoinToolGroup {
                 calls.append(item)
                 continue
             }
@@ -193,6 +193,10 @@ enum ChatRow: Identifiable {
                 if item.kind == .reasoning { thoughts += 1 }
             }
         }
+        if toolLines.isEmpty && thoughts == 0 {
+            let fallback = ToolCallsView.descriptor([])
+            return (fallback.symbol, fallback.title)
+        }
         let symbol = toolLines.isEmpty ? "ellipsis.bubble" : ToolStep.dominant(toolLines).symbol
         var parts: [String] = []
         if !toolLines.isEmpty { parts.append(ToolStep.summary(toolLines).capitalizedFirst) }
@@ -270,28 +274,33 @@ private struct ToolRunRow: View {
     @State private var expanded = false
 
     var body: some View {
-        let lines = calls.map(\.text)
+        let rawLines = calls.filter { $0.kind == .tool }.map(\.text)
+        let expandable = calls.count > 1 || rawLines.isEmpty
         VStack(alignment: .leading, spacing: metrics.points(3)) {
-            if calls.count == 1 {
+            if !expandable {
                 // One call reads as itself; there is nothing to unfold.
-                header(lines).help(lines[0])
+                header(rawLines, expandable: false).help(rawLines[0])
             } else {
                 Button {
                     willToggle()
                     expanded.toggle()
-                } label: { header(lines) }
+                } label: { header(rawLines, expandable: true) }
                     .buttonStyle(.plain)
                     .help(expanded ? "Hide the calls" : "Show the calls")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             }
-            if expanded, calls.count > 1 {
+            if expanded, expandable {
                 VStack(alignment: .leading, spacing: metrics.points(3)) {
                     ForEach(calls) { call in
-                        Text(call.text)
-                            .font(model.chatText.smallCode)
-                            .foregroundStyle(Color.secondaryText)
-                            .lineLimit(2)
-                            .help(call.text)
+                        if call.kind == .output {
+                            ToolOutputView(item: call)
+                        } else {
+                            Text(call.text)
+                                .font(model.chatText.smallCode)
+                                .foregroundStyle(Color.secondaryText)
+                                .lineLimit(2)
+                                .help(call.text)
+                        }
                     }
                 }
                 .padding(.leading, metrics.points(12))
@@ -304,7 +313,7 @@ private struct ToolRunRow: View {
         }
     }
 
-    private func header(_ lines: [String]) -> some View {
+    private func header(_ lines: [String], expandable: Bool) -> some View {
         let desc = ToolCallsView.descriptor(lines, live: live)
         return HStack(spacing: metrics.points(6)) {
             Image(systemName: desc.symbol)
@@ -314,7 +323,7 @@ private struct ToolRunRow: View {
                 .shimmering(live)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            if lines.count > 1 {
+            if expandable {
                 Image(systemName: "chevron.right")
                     .interfaceFont(.caption2).fontWeight(.semibold)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -335,8 +344,6 @@ private struct WorkNoteView: View {
     var body: some View {
         switch item.kind {
         case .reasoning: ReasoningView(text: item.text, willToggle: willToggle)
-        case .output:
-            ToolOutputView(item: item)
         default:
             Text(item.text)
                 .font(model.chatText.small)

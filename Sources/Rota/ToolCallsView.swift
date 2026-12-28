@@ -39,7 +39,7 @@ struct ToolCallsView: View {
         let isCode: Bool
     }
 
-    static func descriptor(_ rawLines: [String], live: Bool = false) -> Header {
+    nonisolated static func descriptor(_ rawLines: [String], live: Bool = false) -> Header {
         let symbol = rawLines.isEmpty ? "wrench.and.screwdriver" : ToolStep.dominant(rawLines).symbol
         if rawLines.count == 1 {
             let concise = ToolStep.callTitle(rawLines[0])
