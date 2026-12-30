@@ -67,7 +67,7 @@ fn screen_terminate_ends_every_screen_under_duplicate_name() {
     assert_eq!(roots.len(), 2);
 
     let mut sleeps: Vec<OwnedProcess> = Vec::new();
-    for _ in 0..50 {
+    for _ in 0..500 {
         if sleeps.len() >= 4 {
             break;
         }

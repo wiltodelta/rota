@@ -372,6 +372,9 @@ open Claude Code there once and trust it to run interactively, with computer use
         record.native_offset = None;
         record.read_at = None;
         record.execution_id = Some(launch_id);
+        if !spec.adopt {
+            record.launched_at = Some(now);
+        }
 
         {
             // Only a reopened chat journal can be the one an import is writing.
@@ -390,9 +393,7 @@ open Claude Code there once and trust it to run interactively, with computer use
                     "Native conversation is already active.".to_string(),
                 ));
             }
-            g.active.insert(id, record.clone());
-            g.launch_ids.insert(id, launch_id);
-            g.run_starts.insert(id, now);
+            g.activate(&record, launch_id, now, spec.resume.is_none());
             if reservation.is_some() && g.launching.get(&record.routine_id) == reservation.as_ref() {
                 g.launching.remove(&record.routine_id);
             }

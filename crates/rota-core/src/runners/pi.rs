@@ -150,14 +150,13 @@ impl PiRpcRun {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(err) => {
-                self.journal.finish(RunOutcome::LaunchFailed(err.to_string()));
+                self.finish(RunOutcome::LaunchFailed(err.to_string()));
                 return;
             }
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
-            self.journal
-                .finish(RunOutcome::LaunchFailed("Missing Pi pipes".into()));
+            self.finish(RunOutcome::LaunchFailed("Missing Pi pipes".into()));
             return;
         };
         if let Some(mut err) = child.stderr.take() {
@@ -413,7 +412,13 @@ impl PiRpcRun {
             (_, Some(o)) if !matches!(o, RunOutcome::Succeeded | RunOutcome::Failed { .. }) => o,
             (code, _) => RunOutcome::Failed { exit_code: code },
         };
-        self.journal.finish(stop_reason.unwrap_or(native));
+        self.finish(stop_reason.unwrap_or(native));
+    }
+
+    fn finish(&self, outcome: RunOutcome) {
+        let early = self.state.lock().unwrap().early.take().unwrap_or_default();
+        self.journal.settle_queued(early, false, &outcome);
+        self.journal.finish(outcome);
     }
 
     fn reap(mut child: Child) -> i32 {

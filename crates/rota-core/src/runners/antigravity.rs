@@ -112,7 +112,7 @@ impl AntigravityRun {
                 // A Stop while reading the configuration ends the run before agy starts.
                 let early_stop = worker.state.lock().unwrap().stop_reason.clone();
                 if let Some(reason) = early_stop {
-                    worker.journal.finish(reason);
+                    worker.finish(reason, false);
                     return;
                 }
                 let mut args = Self::arguments(applied.resume.as_deref());
@@ -135,7 +135,7 @@ impl AntigravityRun {
                         worker.start_follow_and_timeout(cap);
                     }
                     Err(err) => {
-                        worker.journal.finish(RunOutcome::LaunchFailed(err.to_string()));
+                        worker.finish(RunOutcome::LaunchFailed(err.to_string()), false);
                     }
                 }
             });
@@ -397,7 +397,7 @@ Question sync is paused; ask the agent to repeat its question in a message.",
         }
         self.journal.end_text();
         self.read_questions(true, None);
-        let final_outcome = {
+        let outcome = {
             let g = self.state.lock().unwrap();
             if g.outcome.is_none() && g.stop_reason.is_none() {
                 self.journal.record(
@@ -424,7 +424,14 @@ Question sync is paused; ask the agent to repeat its question in a message.",
                 native
             })
         };
-        self.journal.finish(final_outcome);
+        self.finish(outcome, alive);
+    }
+
+    /// Finishes the run; `unknown` when agy may still work.
+    fn finish(&self, outcome: RunOutcome, unknown: bool) {
+        let queued = std::mem::take(&mut self.state.lock().unwrap().pending);
+        self.journal.settle_queued(queued, unknown, &outcome);
+        self.journal.finish(outcome);
     }
 
     fn end(&self, reason: RunOutcome) {

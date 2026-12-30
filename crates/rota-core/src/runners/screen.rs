@@ -210,8 +210,18 @@ impl ScreenRun {
         data
     }
 
+    /// macOS screen drops a `stuff` argument over about 1,016 bytes and still exits 0, so longer
+    /// text is typed in pieces.
     pub fn type_keys(name: &str, text: &str) {
-        Self::command(name, &["-p", "0", "-X", "stuff", text]);
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (piece, tail) = rest.split_at(rest.floor_char_boundary(700));
+            // A dead or wedged screen takes none of the rest either, and Stop waits behind this.
+            if Self::command(name, &["-p", "0", "-X", "stuff", piece]) != 0 {
+                return;
+            }
+            rest = tail;
+        }
     }
 
     /// Quits session `name`; a wedged screen that ignores its own commands, or one of two sharing

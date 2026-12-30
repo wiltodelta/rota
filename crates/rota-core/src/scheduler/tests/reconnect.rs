@@ -132,3 +132,84 @@ fn a_session_rota_can_still_reconnect_to_is_not_deleted_as_lost() {
     assert!(h.sched.delete_lost_session(record.id).is_err());
     assert_eq!(h.stored("agent", record.id).logs_missing, None);
 }
+
+#[test]
+fn a_reconnected_continuation_counts_its_time_limit_from_its_own_launch() {
+    let h = Harnessed::new();
+    h.sched.set_online_flag(true);
+    let mut routine = h.routine("agent", "0 9 * * *", Harness::Codex);
+    routine.time_limit_minutes = Some(60);
+    h.sched.save_routine(routine).unwrap();
+    let record = h.sched.run_now("agent").unwrap();
+    (h.launcher.events(0).session)("native-1".to_string());
+    (h.launcher.events(0).finished)(RunOutcome::Succeeded);
+
+    h.set_clock("2026-10-10T12:00:00Z");
+    h.sched.send_message(record.id, "Go on", &[]).unwrap();
+    // Two reconnections: the first must not restart the count for the second.
+    for (launch, minute) in [(1, 10), (2, 20)] {
+        lose_session(&h, launch);
+        h.set_clock(&format!("2026-10-10T12:{minute}:00Z"));
+        h.sched.reconcile_pending();
+    }
+
+    let limits: Vec<_> = h
+        .launcher
+        .specs
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|s| s.timeout_secs)
+        .collect();
+    assert_eq!(
+        limits,
+        vec![Some(3600.0), Some(3600.0), Some(3000.0), Some(2400.0)]
+    );
+}
+
+/// Ends the first run of "agent" on sleep while its service is unreachable, so a recovery waits.
+fn interrupted_by_sleep(session: Option<&str>) -> (Harnessed, Uuid) {
+    let h = Harnessed::new();
+    h.sched.set_online_flag(true);
+    h.sched.set_service_probe_sync(|_| false);
+    h.routine("agent", "0 9 * * *", Harness::Codex);
+    let record = h.sched.run_now("agent").unwrap();
+    if let Some(session) = session {
+        (h.launcher.events(0).session)(session.to_string());
+    }
+    h.sched.system_will_sleep();
+    (h.launcher.events(0).finished)(RunOutcome::Interrupted);
+    assert_eq!(h.launcher.launches(), 1);
+    (h, record.id)
+}
+
+#[test]
+fn a_waiting_recovery_starts_once_the_service_answers() {
+    for session in [Some("native-1"), None] {
+        let (h, _) = interrupted_by_sleep(session);
+        h.sched.set_service_probe_sync(|_| true);
+        h.sched.resume_pending();
+        assert_eq!(h.launcher.launches(), 2);
+    }
+}
+
+#[test]
+fn the_users_own_continuation_or_run_replaces_a_waiting_recovery() {
+    for session in [Some("native-1"), None] {
+        let (h, id) = interrupted_by_sleep(session);
+        if session.is_some() {
+            h.sched.send_message(id, "Go on", &[]).unwrap();
+        } else {
+            h.sched.run_now("agent").unwrap();
+        }
+        (h.launcher.events(1).finished)(RunOutcome::Succeeded);
+
+        h.sched.set_service_probe_sync(|_| true);
+        h.sched.resume_pending();
+        assert_eq!(
+            h.launcher.launches(),
+            2,
+            "nothing starts after the user's own run"
+        );
+    }
+}

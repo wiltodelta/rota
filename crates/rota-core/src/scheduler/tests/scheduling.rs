@@ -194,4 +194,13 @@ fn repeated_launch_failures_pause_the_routine() {
         !h.sched.routine("hourly").unwrap().enabled,
         "the fifth failed launch in a row pauses the routine"
     );
+
+    *h.launcher.fail.lock().unwrap() = false;
+    h.sched.set_enabled("hourly", true).unwrap();
+    h.sched.run_now("hourly").unwrap();
+    (h.launcher.events(0).finished)(RunOutcome::Succeeded);
+    assert!(
+        h.sched.routine("hourly").unwrap().enabled,
+        "a manual success leaves a re-enabled routine on"
+    );
 }

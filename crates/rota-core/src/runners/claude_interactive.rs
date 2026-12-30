@@ -181,7 +181,7 @@ print -r -- $? > {exit_q}",
         Ok(run)
     }
 
-    fn launch_worker(self: Arc<Self>) {
+    pub(super) fn launch_worker(self: Arc<Self>) {
         if let Some(resolved) = ClaudeConfiguration::read(
             &self.spec.executable,
             Path::new(&self.spec.working_directory),
@@ -235,6 +235,13 @@ print -r -- $? > {exit_q}",
         if ScreenRun::terminate(&self.name) > 0 {
             Self::LOG.info(&format!("ended a screen left open for claude {}", self.session));
         }
+        // A Stop while the launch was prepared ends the run before Claude starts.
+        let early_stop = self.state.lock().unwrap().stop_reason.clone();
+        if let Some(reason) = early_stop {
+            self.clean_up();
+            self.journal.finish(reason);
+            return;
+        }
         if let Err(err) =
             ScreenRun::launch_detached(&self.name, &self.script, &self.spec.working_directory, &env, true)
         {
@@ -243,6 +250,10 @@ print -r -- $? > {exit_q}",
             return;
         }
         self.capture_screen();
+        // A Stop that raced the launch found no screen to end.
+        if self.state.lock().unwrap().stop_reason.is_some() {
+            self.on_worker(|run| run.end_on_worker());
+        }
         self.journal.session(&self.session);
         if let Some(secs) = self.spec.timeout_secs {
             super::spawn_run_timer(&self, &self.journal, super::timeout_limit(secs), |r| {
@@ -421,7 +432,7 @@ print -r -- $? > {exit_q}",
             exit_file: folder.join(format!("{name}-{}.exit", Uuid::new_v4())),
             script: folder.join(format!("{name}.zsh")),
             effort_file: folder.join(format!("{name}-{}.effort", Uuid::new_v4())),
-            settings_file: None,
+            settings_file: Some(folder.join("settings.json")),
             dialogs,
             uptime,
             spec,

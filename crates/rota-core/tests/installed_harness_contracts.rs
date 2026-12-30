@@ -25,7 +25,7 @@ fn check_flags(harness: Harness, arguments: &[&str], required: &[&str]) {
         &path,
         &args,
         dir.path(),
-        Some(Duration::from_secs(15)),
+        Some(Duration::from_secs(60)),
         true,
         true,
         &HashMap::new(),

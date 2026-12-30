@@ -137,12 +137,15 @@ struct EditRoutineSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let routine: Routine
+    /// The routine as the sheet opened; `routine` follows changes made elsewhere meanwhile.
+    @State private var opened: Routine
     @State private var draft: Routine
     @State private var confirmingDelete: Routine?
     @State private var saveFailure: String?
 
     init(routine: Routine) {
         self.routine = routine
+        _opened = State(initialValue: routine)
         _draft = State(initialValue: routine)
     }
 
@@ -158,12 +161,12 @@ struct EditRoutineSheet: View {
                 Button(interfaceTitle: "Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(interfaceTitle: "Save") {
-                    let saving = model.scheduler.save(draft)
+                    let saving = model.scheduler.save(routine.applying(draft, since: opened))
                     Task { if await saving.value { dismiss() } else { saveFailure = model.takeError() } }
                 }
                 .accessibilityIdentifier("saveRoutine")
                 .keyboardShortcut(.defaultAction)
-                .disabled(draft == routine || problem != nil)
+                .disabled(draft == opened || problem != nil)
             }
             .padding(metrics.points(16))
         }

@@ -289,9 +289,7 @@ impl CodexDaemonRun {
         // A message the turn never took goes on: into the next turn after a completed one, or
         // into the session once Rota reconnects to it. A stopped or failed turn drops it.
         if state_unknown || outcome == RunOutcome::Succeeded {
-            for msg in &pending {
-                self.journal.undelivered(msg);
-            }
+            self.journal.settle_queued(pending, state_unknown, &outcome);
             self.journal.finish(outcome);
             return;
         }

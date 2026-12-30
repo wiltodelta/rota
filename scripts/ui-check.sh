@@ -1722,7 +1722,7 @@ for appearance in light dark; do
     # Each pass starts from no routines, so the window opens by itself as on a first launch.
     rm -rf "$SUPPORT" "$LOGS"
     # The light pass opens sessions in Terminal, the dark one in iTerm2 when it is
-    # installed; LiveHarnessTests covers the default, which follows macOS.
+    # installed; the default, which follows macOS, is not covered here.
     if [[ "$appearance" == dark && "$TERMINAL_MODE" == auto && -n "$ITERM" ]]; then
         defaults write "$DOMAIN" terminalApp "$ITERM"; expected=iTerm
     else

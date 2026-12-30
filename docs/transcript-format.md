@@ -122,7 +122,7 @@ summary (or the single call's concise title), and saved `<tool> { ... }` JSON ti
 present a one-line summary with an optional `Parameters` disclosure. Runs of three
 or more consecutive reasoning and tool-group rows fold into a single `WorkChainView`
 summary row while leaving one or two step rows directly accessible. Expanding reveals complete, selectable
-titles and output in order, with wrapping. Standalone output stays visible.
+titles and output in order, with wrapping. Output detached from its call joins the tool group beside it, or forms its own collapsed group.
 Agent text, errors and other kinds end the group and stay visible. This is a view projection over the existing items, not a journal change.
 Expansion belongs to the session view and survives live appends. Paging preserves
 existing tool groups instead of extending their leading edge. The reading-anchor
@@ -215,8 +215,7 @@ position, streamed text below it, page insertion, and returning to the latest
 message. Reading coordinates stayed fixed across those updates; following at
 the end resumed correctly. Bounds checks and calibrated contrast checks passed.
 These are synthetic GUI updates, not new live-provider conversations.
-`TranscriptPagingTests` verifies bounded journal I/O, page reconstruction,
-write settling and failure recovery. `TranscriptViewportTests` uses real
+`TranscriptViewportTests` uses real
 `NSScrollView` geometry to pin saved reading offsets, end requests across
 document growth, and cancellation by manual scrolling.
 Disposable mutation checks reject full-file paging, indefinite write settling,
@@ -262,7 +261,7 @@ User text may end with `ChatMessage`'s `[Rota attachments v1]` JSON manifest.
 The journal still stores an ordinary user item's text, with no schema bump.
 Rota renders valid manifests as filename chips; agent adapters receive the same
 text with local file paths. Copies live in the log's `.attachments` companion
-folder and follow its retention. Claude stream, Codex and Grok additionally receive validated native image
+folder and follow its retention. Claude stream, Codex, Grok and Pi additionally receive validated native image
 inputs through `HarnessInput`. Other modes and other files use local tool
 access; this does not promise native document uploads. Invalid manifests remain
 literal text. Original files are never removed by session cleanup.

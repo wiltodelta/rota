@@ -104,6 +104,42 @@ fn grok_message_during_run_closes_its_prompt() {
     assert_eq!(outcome.ok(), Some(RunOutcome::Succeeded));
 }
 
+/// Stop while a continued session loaded left the run open: no prompt was sent, so nothing ended it.
+#[test]
+fn grok_stop_while_loading_finishes_and_reports_the_queued_message() {
+    let dir = TempDir::new("rota-grok-load");
+    let mut spec = spec(dir.path(), Path::new("/usr/bin/false"), LaunchMode::GrokAcp);
+    spec.resume = Some("rota-test-absent-session".into());
+    let log = spec.log.clone();
+    let (journal, finished) = journal(&spec);
+    let (client, server_side) = ChannelTransport::pair();
+    let server = JsonRpcPeer::new(server_side, true);
+    let (load_tx, load_rx) = mpsc::channel();
+    let load_tx = Mutex::new(load_tx);
+    let prompted = Arc::new(Mutex::new(false));
+    let saw_prompt = Arc::clone(&prompted);
+    server.set_on_request_async(Arc::new(move |_id, method, _params, reply| {
+        match method.as_str() {
+            "initialize" => reply(Some(json!({}))),
+            "session/load" => load_tx.lock().unwrap().send(reply).unwrap(),
+            "session/prompt" => *saw_prompt.lock().unwrap() = true,
+            _ => reply(None),
+        }
+    }));
+    let run = GrokAcpRun::start(spec, journal, Some(client));
+    let load = load_rx.recv_timeout(Duration::from_secs(5)).expect("load");
+    run.send("One more thing");
+    run.stop();
+    load(Some(json!({})));
+    assert_eq!(
+        finished.recv_timeout(Duration::from_secs(5)).ok(),
+        Some(RunOutcome::Cancelled)
+    );
+    assert!(!*prompted.lock().unwrap());
+    let text = std::fs::read_to_string(log).unwrap();
+    assert!(text.contains("message not delivered"), "{text}");
+}
+
 const FAKE_GROK: &str = r#"
 import json, os, sys, time
 open(sys.argv[1], "w").write(str(os.getpid()))
@@ -209,9 +245,11 @@ fn antigravity_stop_during_startup_is_honored() {
     );
     let fake = script(dir.path(), "agy", &body);
     let spec = spec(dir.path(), &fake, LaunchMode::AntigravityStream);
+    let log = spec.log.clone();
     let (journal, finished) = journal(&spec);
     let run = AntigravityRun::start(spec, journal).expect("start agy");
     std::thread::sleep(Duration::from_millis(200));
+    run.send("One more thing");
     run.stop();
     let outcome = finished.recv_timeout(Duration::from_secs(15));
     let pid = read_pid(&pid_file, Duration::from_millis(100));
@@ -219,6 +257,30 @@ fn antigravity_stop_during_startup_is_honored() {
     kill_leftover(pid);
     assert_eq!(outcome.ok(), Some(RunOutcome::Cancelled));
     assert!(ended, "agy kept running after Stop as {pid:?}");
+    let text = std::fs::read_to_string(log).unwrap();
+    assert!(text.contains("message not delivered"), "{text}");
+}
+
+/// A message queued behind the turn vanished when agy exited without a result.
+#[test]
+fn antigravity_exit_reports_the_queued_message() {
+    let dir = TempDir::new("rota-agy-queued");
+    let fake = script(
+        dir.path(),
+        "agy",
+        "if [ \"$1\" = \"-p\" ]; then exit 1; fi\nread line\nexit 3",
+    );
+    let spec = spec(dir.path(), &fake, LaunchMode::AntigravityStream);
+    let log = spec.log.clone();
+    let (journal, finished) = journal(&spec);
+    let run = AntigravityRun::start(spec, journal).expect("start agy");
+    run.send("One more thing");
+    assert_eq!(
+        finished.recv_timeout(Duration::from_secs(20)).ok(),
+        Some(RunOutcome::Failed { exit_code: 3 })
+    );
+    let text = std::fs::read_to_string(log).unwrap();
+    assert!(text.contains("message not delivered"), "{text}");
 }
 
 /// Recovery stopped at the first non-UTF-8 line and lost every later update.

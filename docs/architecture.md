@@ -115,7 +115,7 @@ flowchart LR
   the atomic save succeeds; UI and control callers retain drafts/report failure
   when it fails. Deletion invalidates launch callbacks before stopping the runner
   and removing its history, preventing a late completion from recreating it.
-  The `RotaCLI` target, bundled as `Contents/Helpers/rota`, is the `rota`
+  The `rota-cli` crate, bundled as `Contents/Helpers/rota`, is the `rota`
   command and, as `rota mcp`, an MCP stdio server. `rota tools` reports the
   current catalog without contacting the app; both interfaces update with the
   bundled helper. An already-running MCP process keeps its loaded catalog until
@@ -392,7 +392,8 @@ flowchart LR
   `queued_command` attachment; `TaskStop` sends no notification, only a result
   with `task_id` and `task_type`, a shape no other tool result had (2.1.310,
   2026-10-26). The notification starts a turn, so it clears the ended turn. Messages are typed in as a bracketed paste
-  (`screen -X stuff` passes `^`, `\`, `$` through as typed); once the last turn
+  (`screen -X stuff` passes `^`, `\`, `$` through as typed, but drops an argument over about
+  1,016 bytes and exits 0, so `type_keys` types long text in pieces); once the last turn
   ended with nothing typed since and no background task running, the run types `/exit`.
   A failed request (the Mac slept, the network dropped) leaves Claude at its prompt
   with an `isApiErrorMessage` entry and no `turn_duration`; transcripts show it
@@ -438,7 +439,7 @@ flowchart LR
   tccd's log), so Settings shows Rota's Accessibility and Screen Recording
   grants and asks for them.
 - Every run stays reachable while it works, which is the point of each runner
-  (verified live 2026-10-09 with `ROTA_LIVE=1 swift test --filter LiveHarnessTests`):
+  (verified live 2026-10-09; `bash scripts/check-harnesses.sh --live` repeats part of it):
   - `CodexDaemonRun` runs `codex app-server daemon start`, then speaks JSON-RPC
     to the daemon through `codex app-server proxy`, which pipes the daemon's
     Unix socket; the socket is WebSocket, so `WebSocketTransport` does the
@@ -488,12 +489,14 @@ flowchart LR
   starts a run of the same `RunRecord` with `LaunchSpec.resume` set to its
   session id, appending to the same log: Claude `--resume <session id>`, Codex
   `thread/resume`, Grok `session/load` with native replay reconciled by item ID.
-  Verified live 2026-10-09 by the `*Continues*` tests in `LiveHarnessTests`.
+  Verified live 2026-10-09; no current live test repeats it.
   A runner whose session is ending (Claude typing `/exit` or past its result,
   Antigravity after closing its input, any run already finished) hands a
   message back through `RunEvents.undelivered`; the scheduler keeps it until
   the run ends and then continues the session with it, so it is never dropped
-  while the composer reports it sent. A message a lost connection kept from
+  while the composer reports it sent. A message still queued when
+  a stopped or failed Codex, Grok, Antigravity or Pi run ends stays in the chat
+  with a "message not delivered" line. A message a lost connection kept from
   the agent (a Codex `turn/steer` answered `connection closed`, a Claude stream
   write that fails) comes back the same way. When the run ended with unknown
   native state, the scheduler holds it in `reconnect_messages` and sends it
@@ -586,7 +589,8 @@ flowchart LR
   in the routine's history and out of `allRecords()`, the sessions list.
   Five failed scheduled runs in a row (`FAILURES_BEFORE_PAUSE`; skips and manual
   runs do not count, launches that fail to start do) turn the routine off and
-  notify once.
+  notify once. Only a scheduled failure triggers the check, so a manual run after
+  the user turns the routine back on leaves it on.
 - `RoutineSchedule.swift` adds one-time dates (`scheduledAt`, `repeats: false`)
   and optional `runLimit` for recurring cron. A recurring `scheduledAt` is a
   not-before bound. Legacy records decode as recurring, with no bound or limit.
@@ -605,16 +609,16 @@ flowchart LR
   total and `--no-run-limit` removes it. Dates require an ISO 8601 time zone and
   display in the Mac's local zone. `scheduleState` and `remainingRuns` expose the
   lifecycle separately from a session's outcome.
-- `Resilience.swift`: the Mac cuts runs off, and Rota picks them up. `tick`
+- `scheduler/resilience.rs`: the Mac cuts runs off, and Rota picks them up. `tick`
   starts nothing while `isOnline` is false (`MacState` watches `NWPathMonitor`
   and `SleepState`), so a slot due on waking waits for the network, and one due
   during a dark wake waits for a full wake. A run going when the Mac
-  slept (`systemWillSleep`) that then fails or is interrupted, one that
+  slept (`system_will_sleep`) that then fails or is interrupted, or one that
   fails while offline or whose log ends on a network error (`NetworkFailure`),
-  and every resumable agent run `closeOrphans` finds still open at launch (a shutdown, a
-  crash), is queued in `pendingResumes`; an agent run that failed that way
-  before it had a session goes to `pendingReruns` and runs again whole (twice
-  at most in a row). Neither starts until `ServiceProbe` gets any HTTP answer
+  is queued in `pending_resumes`; an agent run that failed that way
+  before it had a session goes to `pending_reruns` and runs again whole (twice
+  at most in a row). A launch of that session, or a new run of that routine,
+  replaces what is queued (`SchedulerState::activate`), so a user who went on first gets no extra run. Neither starts until `ServiceProbe` gets any HTTP answer
   from the agent's API host (the Mac can report a network before DNS or a
   captive portal lets anything through); otherwise it asks again after
   `retryDelay` (60 s). A resume is continued in
@@ -623,7 +627,9 @@ flowchart LR
   per run (`RunRecord.resumes`). An interactive Claude whose screen session is
   still up (Rota crashed, Claude did not) is left alone, and shell commands are
   never rerun. On `willPowerOff` the app quits without its confirmation, so
-  the system is not held up and the open runs are orphans for the next launch.
+  the system is not held up. At the next launch `recover_orphans` reconnects to
+  runs whose agent still works and records the rest as Interrupted: what an agent
+  did before it was cut off is unknown, so Rota never sends it "Continue" there.
   Go transport errors from Antigravity (`read: operation timed out`,
   `no route to host`, `dial tcp: lookup`) qualify for the same recovery even
   when the network is already back and Rota did not observe the sleep.
@@ -710,9 +716,8 @@ flowchart LR
   child inherits that, so each core call clears the mask (`UnblockedSignals`); without it
   an agent ignores Stop's SIGTERM. `testABusyCoreNeverHoldsTheMainThread` holds the
   queue and checks that the interface goes on.
-  `ROTA_PERFORMANCE=1 swift test --filter HistoryPerformanceTests` measures
-  repeated reads on synthetic history; scheduler tests count reads and verify
-  invalidation rather than enforcing machine-dependent timing thresholds.
+  Scheduler tests count history reads and verify invalidation rather than
+  enforcing machine-dependent timing thresholds.
 - Manual session deletion uses `Scheduler.deleteSession`, which reloads the
   stored record and rejects active runs, including interactive Claude processes
   surviving an app restart. `RunHistory.remove` deletes the readable log and
@@ -847,8 +852,8 @@ Menu checkmarks toggle categories independently; each sidebar token removes one 
 only when the next token does not fit. Its spacing follows the interface scale.
 Arrow keys retain single-category navigation.
 `SessionFilter` evaluates normalized record states for every harness, including
-both Claude modes and terminal continuations. All Sessions is the initial filter
-for each launch. Explicit filter changes preserve a matching selection, choose
+both Claude modes and terminal continuations. All Sessions applies
+until the user picks a category; the choice is restored at launch. Explicit filter changes preserve a matching selection, choose
 the most recently active matching session, or clear an empty result. Live changes keep the open
 session pinned until the next selection, so reading an unread session does not
 automatically open and mark the remaining unread sessions. External destinations
@@ -1188,14 +1193,8 @@ file that is not found is looked for again after five minutes. Rota copies compl
 never writes the native history.
 `NativeSync.sources` is held during an import and while a session that reopens its chat
 enters `active`, before every other lock, so a launch never opens a chat journal that is being written.
-`LiveTerminalTests` accepts an explicitly supplied disposable native session via
-`ROTA_TERMINAL_LIVE=1`, `ROTA_TERMINAL_HARNESS`, `ROTA_TERMINAL_SESSION` and
-`ROTA_TERMINAL_DIRECTORY` (optionally `ROTA_TERMINAL_CWD`). It attaches through a
-real PTY, sends a harmless prompt, checks the normalized user/agent messages and
-turn state, then stops the owned screen. Native test sessions require the same
-cleanup as `LiveHarnessTests`. `ROTA_TERMINAL_APP_ONLY=1` isolates the return
-into the app against existing native history, without submitting another
-native-terminal prompt.
+No automated test attaches to a live native terminal session; check that by hand
+with a disposable one.
 The terminal states were rendered in light before dark at 820 × 520 pt and
 100%/150% zoom. Bounds checks passed for the waiting, working, updated history
 preview and restored composer states. Waiting must not show a working clock;
@@ -1392,7 +1391,7 @@ log, in `<log>.attachments`. Picker and URL drops share this path, off the UI ac
 a failed batch rolls back only its new copies. `ChatMessage` appends a versioned
 JSON manifest to ordinary message text. All adapters retain that text and local paths. `HarnessInput` additionally sends
 validated supported images as Claude stream image blocks, Codex `localImage`
-items or Grok ACP image blocks. Other modes and non-image files remain file
+items, Grok ACP image blocks or Pi RPC image blocks. Other modes and non-image files remain file
 references. ImageIO validates the contents before native encoding; unsupported,
 corrupt or oversized images keep their file-reference fallback. The transcript decodes the manifest into file
 chips, including file-only messages; malformed manifests remain visible text.
@@ -1482,8 +1481,6 @@ means no effort parameter is sent, rendered as `No effort`, not an invented leve
 The control wire was checked against installed Claude Code 2.1.302. Public field
 semantics are documented in [Claude status lines](https://code.claude.com/docs/en/statusline)
 and [hook input fields](https://code.claude.com/docs/en/hooks#common-input-fields).
-Run the interactive live check with `ROTA_INTERACTIVE_TEST_DIR` pointing at an
-already trusted test workspace; the test never grants trust itself.
 
 Grok's leader was observed returning `high` when its proxy was launched with
 `--reasoning-effort low`. Explicit effort now uses `session/set_config_option`
@@ -1658,20 +1655,14 @@ the staged attachment after the original file had changed, using an explicit
 model and effort. The default model's refusal did not prevent those later successful runs; this
 does not establish quota availability for every model.
 
-`LiveHarnessTests.testAntigravityMCPRegistrationIsIsolated` exercises agy's
-actual add, list, disable and remove commands with a disposable `HOME`, and
-compares the user's MCP file before and after. `ANTIGRAVITY_GEMINI_DIR` did not
+To check agy's MCP registration, run its add, list, disable and remove commands
+with a disposable `HOME` and compare the user's MCP file before and after. `ANTIGRAVITY_GEMINI_DIR` did not
 isolate the CLI's MCP configuration in the installed version; it must not be
 used as a substitute for a separate home. A separate home has no saved login,
-so registration checks do not prove model-driven tool use. The optional
-`testAntigravityCreatesRoutineOverMCP` requires `ROTA_DATA_DIR` and
-`ROTA_MCP_TEST_HELPER` pointing at a disposable development instance with a
-disabled `rota-e2e-probe` routine. It first reads that routine's unique prompt
-through MCP, checks the tool output, and only then creates a disabled synthetic
-routine. It uses an existing enabled Rota registration without rewriting it.
+so registration checks do not prove model-driven tool use.
 
 The rendered UI check uses `scripts/fixtures/antigravity-catalog.sh`, the same
-synthetic CLI metadata producer as `AntigravityCatalogTests`, without model
+synthetic CLI metadata producer as `grok_and_antigravity_processes.rs`, without model
 requests. It checks model/effort selection, fixed effort, and switching away
 from and back to Antigravity in both appearances. The driver activates Rota
 before opening a popup: an inactive menu could open through AX but silently
@@ -1816,8 +1807,9 @@ and an exited parent with an inherited output pipe.
 One-time dates and finite repetition are enforced in the shared scheduler before
 any runner starts. They apply to Claude stream and interactive, Codex, Grok,
 Antigravity, Pi and Shell without requiring harness-specific scheduling support.
-`RoutineScheduleTests` verifies every harness's one-time reservation, persistence,
-and completion, plus finite repetition, manual-run exclusion and missed slots.
+`src/scheduler/tests/scheduling.rs`, `scheduler_lifecycle.rs` and
+`schedule_and_calendar.rs` in `crates/rota-core` cover one-time completion, slot
+reservation, run limits and missed slots.
 
 Capabilities belong to `LaunchMode`, including Claude's two execution modes,
 not just to the harness name. `HarnessCapabilities` is the code contract;
@@ -1933,7 +1925,7 @@ reserves the routine until reconciliation succeeds; scheduled slots, manual
 runs and follow-up messages cannot create another writer while state is unknown.
 The session shows as Reconnecting meanwhile, not as a failure: no failure
 notification, Failed filter or red status. Its disabled Delete and Restart
-controls say why. The ended run still counts toward pausing a routine after
+controls say why; Delete is available once its log files are gone (below). The ended run still counts toward pausing a routine after
 repeated failures.
 
 Each reason for a lost session is shown once, not on every retry. Claude stream,

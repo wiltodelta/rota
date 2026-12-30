@@ -24,17 +24,15 @@ unsupported-content boundaries live in the
    compatibility.
 3. After changing a runner, build with `./create-app.sh`, then run
    `bash scripts/check-harnesses.sh --live` with output redirected to a
-   task-owned temporary log. It spends vendor quota. Set
-   `ROTA_INTERACTIVE_TEST_DIR` to an already trusted synthetic workspace to
-   exercise interactive Claude; tests never grant trust. The suite covers
-   messaging, continuations, Stop, chosen models/effort, native images,
-   session-scoped MCP identity, actual client disconnect/reconnect and native
-   questions. It excludes the external-terminal GUI test. Optional isolated
-   Antigravity MCP tool creation requires the additional setup in Architecture;
+   task-owned temporary log. It spends vendor quota. The suite
+   (`crates/rota-core/tests/live_harnesses.rs`) covers a shell run, tool output
+   kept apart from the answer for each agent, and a mid-turn message to Codex
+   and Pi. Check interactive Claude (in an already trusted workspace),
+   continuations, Stop, native images, MCP identity, reconnection and native questions by hand in the development app;
    report skipped tests explicitly.
 
-`ROTA_LIVE`, `ROTA_LIVE_QUESTIONS`, `ROTA_PROTOCOL_CHECK` and
-`ROTA_INTERACTIVE_TEST_DIR` are test inputs, not saved application settings.
+`ROTA_LIVE` and `ROTA_PROTOCOL_CHECK` are test inputs, not saved application
+settings.
 `ROTA_HARNESS_REVIEW_OUTPUT` optionally exports native model catalogs to a local
 JSON file during the installed metadata check. The weekly review hashes that
 evidence; raw account catalogs and CLI logs are never published.
@@ -52,7 +50,7 @@ to prepare one verified bundle and driver for the whole set; see [UI suites](ui-
 Codex continuation restores archived sessions through native `unarchive` before
 resume; automatic recovery must never do that. Compressed rollout verification
 must cover native expansion and relocation, rather than tailing a decompressed
-copy. `SessionArchiveTests` checks restore failure and recovery boundaries.
+copy.
 
 Run builds, `maintain.sh` and UI checks sequentially. UI scripts also assemble
 and sign `Rota.app`; Cargo's build lock does not cover bundle assembly or signing.
@@ -72,7 +70,8 @@ stateDiagram-v2
 Reconciliation never sends a prompt of its own; it only forwards the user messages the lost
 connection held back once it adopts the session. Unknown native state (`needsReconciliation` in the session API) reserves the routine,
 including across Rota restarts and retention. Its ownership record cannot be
-deleted while native state is unknown, so manual launches, scheduled slots and chat
+deleted while native state is unknown, except in the Rota window, after a warning,
+once the session's log files are gone; the CLI and MCP refuse it. So manual launches, scheduled slots and chat
 cannot create another writer. A verified final network failure can still use
 Rota's existing bounded network-retry policy; that is a separate continuation
 shown as Continue in the chat.

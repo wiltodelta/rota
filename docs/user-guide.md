@@ -172,7 +172,8 @@ The daily check still runs in Shell.
   Delete a finished session and its local logs with the trash button or
   **Delete Session…** in its context menu. Confirmation is required; the
   routine and the agent's own history stay unchanged.
-  If a session's log files disappear while it runs, it stays on **Reconnecting** and
+  If the log files of a print-mode Claude, Antigravity or terminal session
+  disappear while it runs, it stays on **Reconnecting** and
   its routine waits. Put the files back to reconnect, or delete the session: Rota
   warns first that its agent may still be working.
 - **Schedule.** The calendar button in the toolbar shows the next seven days
@@ -183,7 +184,7 @@ The daily check still runs in Shell.
 - **Agents manage routines.** A Claude Code, Codex, Grok Build, Antigravity or Pi session can
   schedule a routine ("run this every weekday at 9"), change, run, pause or
   delete one, inspect the schedule calendar, and read or message its sessions, through Rota's MCP server.
-  Turn it on per agent in Settings > Routines from agents. A routine an agent
+  Turn it on per agent in Settings > Agents > Routines from agents. A routine an agent
   adds runs on its schedule and Rota notifies you. The same works from a
   terminal with the `rota` command: `rota list`, `rota calendar`, `rota add`, `rota run`,
   `rota log`, `rota help`. Both interfaces also expose session state and pending
@@ -310,14 +311,16 @@ The daily check still runs in Shell.
   while the previous run is still going is skipped quietly. Skips stay in the
   routine's history, out of the sessions list. A run takes as long as it
   needs; a routine can set a time limit if it should not.
-- **Sleep, shutdown and lost Wi-Fi do not lose work.** A due slot waits for
+- **Sleep and lost Wi-Fi do not lose work.** A due slot waits for
   the Mac to really wake and for the network, rather than starting in the
   seconds a closed Mac wakes for upkeep or failing on one that just woke. An agent run cut
-  off by sleep or a network error, or still open when the Mac shut down,
+  off by sleep or a network error
   simply continues in the same session once its agent's service answers again
   (twice at most per run); one that failed on the network before it started
-  working runs again. A shutdown quits Rota without
-  asking. Shell commands are never run again on their own.
+  working runs again. Continuing or running it yourself first replaces that.
+  A shutdown quits Rota without asking. Afterwards Rota reconnects to work that
+  is still running; a run whose agent stopped is marked Interrupted, and a
+  message continues it. Shell commands are never run again on their own.
 
 ## Usage
 
@@ -419,7 +422,7 @@ in the app or through its CLI/MCP question tools.
 Point a routine only at a project whose skill you trust.
 
 Rota runs routines only while it is open; turn on **Launch at login** in
-Settings, so runs cut off by a shutdown continue after the Mac starts. An
+Settings, so schedules continue after the Mac starts. An
 update installs without stopping running routines: they continue after Rota
 relaunches.
 Quitting Rota yourself while routines run asks first and stops them; their
@@ -432,7 +435,7 @@ occupied and Rota retries. A surviving terminal session can be opened with
 Open in Terminal. Older runs without recovery metadata may have incomplete
 recovered output; see [Harness compatibility](harness-compatibility.md).
 
-Claude stream, Codex and Grok receive supported image attachments natively.
+Claude stream, Codex, Grok and Pi receive supported image attachments natively.
 Other attachments remain file references for the agent's tools. Exposed
 reasoning has a separate, expandable Reasoning row. Blocks without exposed text
 do not appear. If the selected CLI and its

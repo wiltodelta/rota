@@ -2,13 +2,16 @@
 
 **Schedule agents, review results and continue the conversation**
 
-Run a code review every morning on your Mac. Open the finished review in
-Rota and ask about a finding, or answer a question that's holding up another
-run. Pick Claude Code, Codex, Grok Build, Antigravity or Pi for each routine.
+Rota is a free, open-source menu bar app that runs Claude Code, Codex, Grok
+Build, Antigravity, Pi and shell commands on a schedule, on your own Mac and
+with your existing accounts.
 
-[Shell routines](docs/user-guide.md#start-with-a-shell-command) use no AI
-tokens unless the command itself calls AI. You can ask an agent about a
-finished run whenever you need help.
+Run a code review every morning. Open the finished review in Rota and ask
+about a finding, or answer a question that's holding up another run.
+
+```bash
+brew install --cask wiltodelta/tap/rota
+```
 
 [Download Rota](https://github.com/wiltodelta/rota/releases/latest) ·
 [Get started](#get-started) · [User guide](docs/user-guide.md) ·
@@ -26,22 +29,26 @@ by [Victor Kuznetsov](https://wiltodelta.com/)
 *Claude Code finished the review. Pick a format and click Send Answer to
 let Codex finish the weekly report. Both sessions use sample data.*
 
-## Why I built Rota
+## What you get
 
-I started with Claude Code, then added Codex. I also used Grok Build for some
-tasks, and now use Antigravity. Managing routines across different tools
-became a chore. I wanted one place to schedule them and see what they did,
-whichever harness ran the work.
+- **One schedule for every agent.** Pick the agent, model and effort for each
+  routine, and switch them later without rebuilding the schedule.
+- **Results you can reply to.** Each run is a conversation. Ask a follow-up,
+  attach a file, or restart the session with another agent.
+- **Questions that wait for you.** When an agent needs a decision, the session
+  stays marked until you answer.
+- **Schedules that cope with a real Mac.** A recently missed run starts once
+  when Rota is back, and work cut off by sleep or a lost connection can resume.
+- **Shell routines without AI tokens.** [Schedule a plain
+  command](docs/user-guide.md#start-with-a-shell-command) that uses no tokens
+  unless it calls AI itself, then ask an agent about the output when you need help.
+- **Control from your agent.** Tell it "run this every weekday at 9" and it adds
+  the routine through Rota's MCP server or the `rota` command.
+- **Local by design.** Schedules, logs and attachments stay on your Mac. There
+  is no remote analytics and no hosted scheduler.
 
-The choice of agent matters. A routine that works well on Claude Code today
-might work better on Codex with a different model tomorrow. I wanted to make
-that choice per routine and keep its schedule and results together.
-
-The scheduler in super.engineering didn't fit this workflow, so I built
-Rota as a companion Mac app for recurring work. Keeping
-access to native harness capabilities was a requirement from the start,
-including browser automation and computer use. Those differences are part
-of why I use several harnesses in the first place.
+Already have scheduled tasks in Claude Desktop or the Codex app?
+[Import them](#bring-the-routines-you-already-have).
 
 ## Choose the harness for the job
 
@@ -123,7 +130,8 @@ brew install --cask wiltodelta/tap/rota
 
 Or download `Rota-vX.Y.Z-macOS.zip` from the
 [latest release](https://github.com/wiltodelta/rota/releases/latest), unzip it,
-and move **Rota.app** to `/Applications`.
+and move **Rota.app** to `/Applications`. Releases are signed with a Developer ID
+and notarized by Apple.
 
 To check an agent, open **Settings > Agents**. Rota finds CLIs on your login
 shell's PATH and in common install locations; you can also choose an executable.
@@ -153,8 +161,10 @@ work that takes longer than expected.
 - A recently missed schedule runs once when Rota returns. Older slots are
   recorded as skipped.
 - A routine with a running session skips its next scheduled slot.
-- Interrupted agent work can resume in the same session after sleep,
-  shutdown, or a network error. Shell commands are never automatically retried.
+- Agent work cut off by sleep or a network error can resume in the same
+  session. After a shutdown or a crash, Rota reconnects to work that is still
+  running; a run whose agent stopped is marked Interrupted, and a message
+  continues it. Shell commands are never automatically retried.
 - Failures and questions can notify you. Normal completion notifications
   are optional, a routine can be set to notify only on failure, and repeated
   scheduled failures pause the routine.
@@ -165,7 +175,7 @@ limits, retention, and notification behavior.
 
 ## Let agents manage routines
 
-Enable an agent in **Settings > Routines from agents** to let it create,
+Enable an agent in **Settings > Agents > Routines from agents** to let it create,
 change, run, or pause routines through Rota's MCP server. The same controls
 are available through the `rota` CLI, including reading sessions and
 answering questions. Enable the command in Settings, then start with:
@@ -194,6 +204,23 @@ notifications. [Sparkle](https://sparkle-project.org) checks for updates
 daily; installation happens when you choose. **Check for Updates…** checks
 immediately.
 
+## Why I built Rota
+
+I started with Claude Code, then added Codex. I also used Grok Build for some
+tasks, and now use Antigravity. Managing routines across different tools
+became a chore. I wanted one place to schedule them and see what they did,
+whichever harness ran the work.
+
+The choice of agent matters. A routine that works well on Claude Code today
+might work better on Codex with a different model tomorrow. I wanted to make
+that choice per routine and keep its schedule and results together.
+
+The scheduler in super.engineering didn't fit this workflow, so I built
+Rota as a companion Mac app for recurring work. Keeping
+access to native harness capabilities was a requirement from the start,
+including browser automation and computer use. Those differences are part
+of why I use several harnesses in the first place.
+
 ## Troubleshooting
 
 - **Slow interface or high resource use?** Review the [local diagnostic journal](docs/performance.md).
@@ -219,31 +246,19 @@ cd rota
 open Rota.app
 ```
 
-The script compiles the Rust engine (`rota-ffi` and `rota-cli`) and the SwiftUI
-app (`Rota`), verifies the macOS 26 SDK stamp, embeds `Sparkle.framework`, and signs a development app with
-its own bundle identity and data folder, separate from the installed release. It
-uses Developer ID when available, with ad hoc signing as a fallback.
-
-Run `bash maintain.sh` for `swiftlint` and Swift/Python tests (plus `rustfmt`, `clippy`, and Rust tests when `crates/` or `Cargo.*` changed); pass `--release` (or `GATE_RELEASE=1`) to also run `osv-scanner` and build the signed bundle.
-`scripts/ui-check.sh` checks the interface in both appearances at the minimum
-window width; its optional `--live` mode uses a real Codex session.
-`scripts/capture-screenshots.sh` regenerates the README images from disabled
-synthetic routines. See the [capture recipe](docs/screenshots/README.md) for
-permissions and setup. UI scripts require a separate macOS VM by default.
-Use `--host` as the first shell argument, or `--host` on `scripts/ui-suite.py`,
-only for explicitly agreed host diagnostics. Guest runs do not display a
-keyboard and mouse warning.
-
-Implementation details: [architecture](docs/architecture.md),
-[transcript format](docs/transcript-format.md), and
-[build and release](docs/build-and-release.md).
+This builds a separate development app that leaves an installed release and its
+data alone. [Contributing](CONTRIBUTING.md) covers tests, UI checks and the
+design documents.
 
 ## Uninstall
 
-Quit Rota and move **Rota.app** to the Trash. To also remove its settings,
-routine history, and attachment copies:
+In **Settings > Agents > Routines from agents**, choose **Remove** for each agent,
+so none keeps an MCP server that points at the deleted app. Then quit Rota and move
+**Rota.app** to the Trash. To also remove the `rota` command, settings, routine
+history, and attachment copies:
 
 ```bash
+rm -f ~/.local/bin/rota
 defaults delete com.wiltodelta.rota
 rm -rf ~/Library/Application\ Support/Rota ~/Library/Logs/Rota ~/Library/Caches/Rota
 ```

@@ -131,10 +131,7 @@ impl GrokAcpRun {
                 if let Some(req_model) = &me.spec.model
                     && cfg.model.as_ref() != Some(req_model)
                 {
-                    me.journal.finish(RunOutcome::LaunchFailed(
-                        "Grok did not apply the requested model.".into(),
-                    ));
-                    me.disconnect();
+                    me.refuse("Grok did not apply the requested model.");
                     return;
                 }
                 let suffix = cfg.model.map_or_else(String::new, |m| format!(", {m}"));
@@ -184,8 +181,7 @@ impl GrokAcpRun {
             )
         };
         if now_idle && open_prompts == 0 {
-            self.journal.finish(outcome);
-            self.disconnect();
+            self.finish(outcome, false);
         } else {
             self.finish_if_idle();
         }
@@ -224,16 +220,13 @@ impl GrokAcpRun {
     }
 
     fn apply_model(self: &Arc<Self>, id: &str, switched: bool) {
-        if self.journal.is_finished() {
+        if self.journal.is_finished() || self.finish_stopped() {
             return;
         }
-        let (stop_set, cur_model, peer) = {
+        let (cur_model, peer) = {
             let g = self.state.lock().unwrap();
-            (g.stop_reason.is_some(), g.applied.model.clone(), g.peer.clone())
+            (g.applied.model.clone(), g.peer.clone())
         };
-        if stop_set {
-            return;
-        }
         let Some(req_model) = &self.spec.model else {
             self.apply_effort(id);
             return;
@@ -243,10 +236,7 @@ impl GrokAcpRun {
             return;
         }
         if self.spec.resume.is_none() || switched {
-            self.journal.finish(RunOutcome::LaunchFailed(
-                "Grok did not apply the requested model.".into(),
-            ));
-            self.disconnect();
+            self.refuse("Grok did not apply the requested model.");
             return;
         }
         let Some(peer) = peer else {
@@ -277,10 +267,7 @@ impl GrokAcpRun {
             (g.effort_options.contains(effort), g.peer.clone())
         };
         if !supported {
-            self.journal.finish(RunOutcome::LaunchFailed(
-                "Grok does not advertise the requested effort for this model.".into(),
-            ));
-            self.disconnect();
+            self.refuse("Grok does not advertise the requested effort for this model.");
             return;
         }
         let Some(peer) = peer else {
@@ -297,10 +284,7 @@ impl GrokAcpRun {
                     me.configure(&val);
                     let applied = me.state.lock().unwrap().applied.effort.clone();
                     if applied.as_deref() != Some(eff_copy.as_str()) {
-                        me.journal.finish(RunOutcome::LaunchFailed(
-                            "Grok did not apply the requested effort level.".into(),
-                        ));
-                        me.disconnect();
+                        me.refuse("Grok did not apply the requested effort level.");
                     } else {
                         me.begin_prompt(&sid);
                     }

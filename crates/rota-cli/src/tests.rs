@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use rota_core::ControlError;
@@ -112,4 +113,19 @@ fn mcp_survives_invalid_utf8_and_unparsable_lines() {
         .map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone())
         .collect();
     assert_eq!(ids, vec![json!(1), json!(2), json!(3)]);
+}
+
+#[test]
+fn a_refusal_after_starting_rota_is_not_sent_again() {
+    let mut calls = 0;
+    let result = crate::wait_for_rota(Duration::from_secs(5), || {
+        calls += 1;
+        Err(if calls == 1 {
+            ControlError::not_running()
+        } else {
+            ControlError::new("The folder does not exist.")
+        })
+    });
+    assert_eq!(result.unwrap_err().message, "The folder does not exist.");
+    assert_eq!(calls, 2, "only an unreachable Rota is asked again");
 }

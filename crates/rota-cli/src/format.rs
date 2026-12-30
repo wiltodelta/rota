@@ -16,7 +16,7 @@ Usage: rota <command> [options]
   add <id> --folder DIR (--at ISO_DATE | --schedule \"CRON\") (--skill SKILL | --prompt TEXT)
       [--harness claude|codex|grok|antigravity|pi|shell] [--name NAME] [--model M] [--effort E]
       [--repeat --at ISO_DATE] [--runs N] [--time-limit MIN] [--quiet] [--off]
-                               --quiet: notify only when a run fails
+                               --quiet: no notification for a successful unattended run
   update <id> [the options of add] [--once] [--no-run-limit] [--no-time-limit] [--no-quiet]
       [--default-model]
   on <id> | off <id>           turn a routine on or off

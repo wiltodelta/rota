@@ -91,6 +91,29 @@ public struct Routine: Codable, Identifiable, Equatable, Sendable {
         """
     }
 
+    /// This routine with what `draft` changed since `opened`, so saving an editor keeps a pause or
+    /// an edit made elsewhere while it was open. The agent's fields move together, as do the schedule's.
+    public func applying(_ draft: Routine, since opened: Routine) -> Routine {
+        var merged = self
+        func take<Value: Equatable>(_ field: WritableKeyPath<Routine, Value>) {
+            if draft[keyPath: field] != opened[keyPath: field] { merged[keyPath: field] = draft[keyPath: field] }
+        }
+        take(\.name)
+        take(\.workingDirectory)
+        take(\.prompt)
+        take(\.timeLimitMinutes)
+        take(\.quiet)
+        if (draft.harness, draft.model, draft.effort) != (opened.harness, opened.model, opened.effort) {
+            (merged.harness, merged.model, merged.effort) = (draft.harness, draft.model, draft.effort)
+        }
+        if (draft.schedule, draft.scheduledAt, draft.repeats, draft.runLimit)
+            != (opened.schedule, opened.scheduledAt, opened.repeats, opened.runLimit) {
+            (merged.schedule, merged.scheduledAt) = (draft.schedule, draft.scheduledAt)
+            (merged.repeats, merged.runLimit) = (draft.repeats, draft.runLimit)
+        }
+        return merged
+    }
+
     /// Lowercase letters, digits, - and _: an id names a file and a skill folder.
     public static func isValidID(_ id: String) -> Bool {
         let allowed = CharacterSet.lowercaseLetters.union(.decimalDigits).union(CharacterSet(charactersIn: "-_"))

@@ -12,8 +12,8 @@ receipts and events from other threads cannot resolve a question. Duplicate
 items do not reopen answered questions. In-flight receipts temporarily suppress
 replay; the scheduler keeps the form until native delivery acknowledgment, so a
 failed start or steer can be retried without losing the question.
-`CodexQuestionRestoreTests` covers pagination, deferred/live events, repeated
-resume, receipt validation and delivery failure with synthetic peers.
+`crates/rota-core/src/runners/codex_tests.rs` covers resuming and answer delivery with
+synthetic peers.
 
 ## Protocol inventory
 
@@ -100,11 +100,9 @@ persisted async decision was answered; answer the form in Rota for a recorded de
 
 ## Verification
 
-`QuestionCoverageTests`, `AgentQuestionTests`, `SchedulerTests`, `StorageTests`
-and `JSONRPCPeerTests` exercise adapters, refusal paths, scheduler state,
-restart, retention, cancellation, replay deduplication and late RPC replies.
-The runner seam test sends an actual `item/completed` notification through
-`CodexDaemonRun` and verifies that its metadata reaches `RunEvents`.
+The Rust suite (`crates/rota-core/tests/`, `src/runners/codex_tests.rs`,
+`src/runners/worker_tests.rs`, `src/scheduler/tests/`) exercises adapters, answers and
+scheduler state with synthetic peers.
 
 Opt-in live checks spend vendor quota and create native sessions:
 
@@ -115,20 +113,14 @@ bash scripts/check-harnesses.sh --live
 The live and contract suites check installed agents, tool output and mid-turn
 messaging, while `crates/rota-core/tests/installed_harness_contracts.rs` walks
 interaction methods in the installed Codex JSON schema without inference, as part
-of the ordinary test suite. Interactive Claude
-also needs `ROTA_INTERACTIVE_TEST_DIR` set to an already trusted test workspace.
+of the ordinary test suite.
 Tests never create trust grants or change the agents' own configuration.
 
-With `ROTA_INTERACTIVE_TEST_DIR`, two live tests drive interactive Claude in
-`default` mode through a wrapper. One drops the `PermissionRequest` hook, so the
-permission dialog waits on the screen alone; it must reach the host once and
-take "No". The other keeps the hook waiting for 20 seconds; Claude's
-notification about the same dialog must not reach the host. Both passed on
-2026-10-27 with claude 2.1.311, and disabling the open-question check made the
-second fail. Computer use's own dialog was not induced on that day; an isolated
-live test (`testClaudeInteractiveUnnumberedDialogIsAnswered`) drives a real
-unnumbered (`hideIndexes`) MCP project-approval dialog in `screen -U` and answers
-it from live focus (claude 2.1.323, 2026-11-13).
+No live test drives interactive Claude's dialogs. Last checked live on 2026-10-27
+with claude 2.1.311: a permission dialog without its `PermissionRequest` hook
+reached the host once and took "No", and a notification about a dialog whose hook
+still waited did not reach it. A real unnumbered (`hideIndexes`) MCP project-approval dialog in `screen -U` was answered
+from live focus on 2026-11-13 with claude 2.1.323.
 
 Live questionnaire checks do not cover every vendor approval, real MCP server,
 URL login or device-verification flow. Those variants have deterministic wire
@@ -191,11 +183,7 @@ after the turn finishes; an explicit answer/cancel/decline continues the same
 conversation with a user message. A live test through the real Scheduler
 verified two forms, multiple selection and a new custom answer, which the
 agent repeated on the next turn. It also verified that answered native calls
-did not reappear. `AntigravityQuestionTests` covers the wire adapter, partial
-and duplicate records, truncated summaries, full-archive continuation, corrupt
-sources and the runner-to-host seam. `AntigravityQuestionRestoreTests` verifies
-that saved fallback cards recover their fields at startup without reopening
-answered questions, changing activity or launching the agent.
+did not reappear.
 
 The runner's `--dangerously-skip-permissions` execution policy remains in
 effect. Archived `ask_permission` and `ask_custom_permission` calls offer only

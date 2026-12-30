@@ -24,16 +24,27 @@ fn request_control(method: &str, params: Value) -> Result<Value, ControlError> {
         Err(err) if err.is_not_running() => {
             let data_dir = std::env::var("ROTA_DATA_DIR").ok();
             launch_rota_background(data_dir.as_deref()).map_err(ControlError::new)?;
-            let deadline = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(500));
-                if let Ok(res) = ControlClient::call(method, params.clone(), &socket, timeout) {
-                    return Ok(res);
-                }
-            }
-            ControlClient::call(method, params, &socket, timeout)
+            wait_for_rota(Duration::from_secs(20), || {
+                ControlClient::call(method, params.clone(), &socket, timeout)
+            })
         }
         Err(err) => Err(err),
+    }
+}
+
+/// Repeats `call` only while Rota is not reachable: a refusal or a timeout means Rota got the
+/// request, and sending it again could run it twice.
+fn wait_for_rota(
+    limit: Duration,
+    mut call: impl FnMut() -> Result<Value, ControlError>,
+) -> Result<Value, ControlError> {
+    let deadline = Instant::now() + limit;
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        match call() {
+            Err(err) if err.is_not_running() && Instant::now() < deadline => {}
+            result => return result,
+        }
     }
 }
 

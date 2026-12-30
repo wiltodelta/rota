@@ -35,8 +35,9 @@ supported.
 ## Release process
 
 A pushed annotated `vX.Y.Z` tag runs `.github/workflows/build.yml`: `rustfmt`,
-500-line file check, `clippy -D warnings`, `osv-scanner --lockfile=Cargo.lock`,
-`cargo test --workspace`, Python script tests, a temporary keychain with the
+500-line file check, `clippy -D warnings`, a fix-aware `osv-scanner` audit of
+`Cargo.lock` (it fails only when a fixed version exists), `swiftlint --strict`,
+`cargo test --workspace`, `swift test`, Python script tests, a temporary keychain with the
 Developer ID identity and the notarytool profile, `RELEASE=1 ./create-app.sh`,
 `./notarize.sh`, then the Sparkle `appcast.xml` (this release only, EdDSA-signed,
 with the tag body embedded as Markdown release notes), the GitHub Release with

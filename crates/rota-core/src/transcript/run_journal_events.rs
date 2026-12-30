@@ -52,6 +52,19 @@ impl RunJournal {
         (self.events.undelivered)(message.to_string());
     }
 
+    /// Settles messages the agent never took before the run ended: they go on into the session after
+    /// a success or while its native state is `unknown`, otherwise the chat says they were not delivered.
+    pub(crate) fn settle_queued(&self, messages: Vec<String>, unknown: bool, outcome: &RunOutcome) {
+        let goes_on = unknown || *outcome == RunOutcome::Succeeded;
+        for message in messages {
+            if goes_on {
+                self.undelivered(&message);
+            } else {
+                self.line("[rota: message not delivered: the agent ended before taking it]");
+            }
+        }
+    }
+
     /// Records one event of the harness's own history of this conversation.
     pub(crate) fn native_event(&self, event: NativeTranscriptEvent) {
         match event {

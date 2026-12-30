@@ -181,6 +181,10 @@ pub struct RunRecord {
     pub configurations: Option<Vec<ConfigurationMark>>,
     #[serde(with = "iso_timestamp")]
     pub started_at: Timestamp,
+    /// When the current run of the session began, unlike `started_at`, which a continuation keeps.
+    /// The time limit counts from here, also after Rota restarts; absent in older records.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
+    pub launched_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
     pub ended_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
@@ -259,6 +263,7 @@ impl RunRecord {
             reported_effort: None,
             configurations: None,
             started_at,
+            launched_at: None,
             ended_at: None,
             updated_at: None,
             outcome,

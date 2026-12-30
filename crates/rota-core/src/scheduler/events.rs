@@ -232,7 +232,11 @@ impl Scheduler {
         if let (Some(notifier), Some(routine)) = (&self.notifier, self.routine(&record.routine_id)) {
             notifier.run_ended(record, &routine, self.completion_notifications());
         }
-        self.pause_after_repeated_failures(&record.routine_id);
+        // Only a new scheduled failure can complete the streak: after the user turns the routine
+        // back on, a manual run or a reply would otherwise find the old failures and pause it again.
+        if record.trigger != RunTrigger::Manual && record.outcome.is_failure() && !record.is_skip() {
+            self.pause_after_repeated_failures(&record.routine_id);
+        }
     }
 
     fn pause_after_repeated_failures(&self, routine_id: &str) {

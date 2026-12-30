@@ -289,7 +289,8 @@ impl Scheduler {
         spec.adopt = true;
         spec.terminal_transcript = transcript;
         if let Some(timeout) = spec.timeout_secs {
-            let elapsed = (self.now().as_second() - record.started_at.as_second()) as f64;
+            let launched = record.launched_at.unwrap_or(record.started_at);
+            let elapsed = (self.now().as_second() - launched.as_second()) as f64;
             spec.timeout_secs = Some((timeout - elapsed).max(0.0));
         }
         if let Some(qs) = &mut record.questions {

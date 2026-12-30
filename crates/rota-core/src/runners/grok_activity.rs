@@ -150,8 +150,7 @@ impl GrokAcpRun {
             }
             g.stop_reason.clone().unwrap_or_else(|| ro.clone())
         };
-        self.journal.finish(finish_outcome);
-        self.disconnect();
+        self.finish(finish_outcome, false);
     }
 
     pub(super) fn handle_notification(&self, method: &str, params: &Value) {

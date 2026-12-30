@@ -131,14 +131,13 @@ or confirm something"
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(err) => {
-                self.journal.finish(RunOutcome::LaunchFailed(err.to_string()));
+                self.refuse(err.to_string());
                 return;
             }
         };
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             rota_platform::terminate_child(&mut child, super::CHILD_TERM_GRACE);
-            self.journal
-                .finish(RunOutcome::LaunchFailed("Missing Grok pipes".into()));
+            self.refuse("Missing Grok pipes");
             return;
         };
         {
@@ -224,16 +223,10 @@ or confirm something"
     }
 
     pub(super) fn begin_prompt(self: &Arc<Self>, id: &str) {
-        if self.journal.is_finished() {
+        if self.journal.is_finished() || self.finish_stopped() {
             return;
         }
-        let early = {
-            let mut g = self.state.lock().unwrap();
-            if g.stop_reason.is_some() {
-                return;
-            }
-            std::mem::take(&mut g.early)
-        };
+        let early = std::mem::take(&mut self.state.lock().unwrap().early);
         self.prompt(&self.spec.prompt, id);
         for msg in early {
             self.prompt(&msg, id);
@@ -304,8 +297,7 @@ or confirm something"
             (g.session_id.clone(), g.peer.clone())
         };
         if sid.is_none() && self.spec.resume.is_none() {
-            self.journal.finish(reason);
-            self.disconnect();
+            self.finish(reason, false);
             return;
         }
         if let (Some(sid), Some(peer)) = (sid, peer) {
@@ -327,32 +319,59 @@ or confirm something"
         if self.journal.is_finished() {
             return;
         }
-        if let Err(err) = result {
-            let absent = step == "session/load"
-                && err.server_code.as_deref() == Some("FS_NOT_FOUND")
-                && self
-                    .spec
-                    .resume
-                    .as_deref()
-                    .and_then(|s| NativeTranscript::locate(Harness::Grok, s))
-                    .is_none()
-                && Path::new(&self.spec.working_directory).exists();
-            if self.spec.resume.is_some() && !absent {
-                self.journal.require_reconciliation();
-            }
-            self.journal
-                .finish(RunOutcome::LaunchFailed(format!("{step}: {}", err.message)));
+        let (reason, unknown) = match result {
+            Ok(_) => ("Malformed reply".to_string(), false),
+            Err(err) => (
+                err.message.clone(),
+                self.spec.resume.is_some() && !self.is_absent(&err, step),
+            ),
+        };
+        self.finish(RunOutcome::LaunchFailed(format!("{step}: {reason}")), unknown);
+    }
+
+    /// Whether the session to load is gone from Grok, its archive included.
+    fn is_absent(&self, err: &JsonRpcError, step: &str) -> bool {
+        step == "session/load"
+            && err.server_code.as_deref() == Some("FS_NOT_FOUND")
+            && self
+                .spec
+                .resume
+                .as_deref()
+                .and_then(|s| NativeTranscript::locate(Harness::Grok, s))
+                .is_none()
+            && Path::new(&self.spec.working_directory).exists()
+    }
+
+    /// Ends a run stopped before its prompt was sent: no reply will come to end it later.
+    pub(super) fn finish_stopped(&self) -> bool {
+        let reason = self.state.lock().unwrap().stop_reason.clone();
+        let Some(reason) = reason else {
+            return false;
+        };
+        self.finish(reason, false);
+        true
+    }
+
+    /// Ends a run that never got its prompt to Grok.
+    pub(super) fn refuse(&self, reason: impl Into<String>) {
+        self.finish(RunOutcome::LaunchFailed(reason.into()), false);
+    }
+
+    /// Finishes the run and drops its connection; `unknown` when the native session may still work.
+    pub(super) fn finish(&self, outcome: RunOutcome, unknown: bool) {
+        if unknown {
+            self.journal.require_reconciliation();
         }
+        let early = std::mem::take(&mut self.state.lock().unwrap().early);
+        self.journal.settle_queued(early, unknown, &outcome);
+        self.journal.finish(outcome);
         self.disconnect();
     }
 
     fn connection_lost(&self) {
         if !self.journal.is_finished() {
             let has_session = self.state.lock().unwrap().session_id.is_some() || self.spec.resume.is_some();
-            if has_session {
-                self.journal.require_reconciliation();
-            }
-            self.journal.finish(RunOutcome::Interrupted);
+            self.finish(RunOutcome::Interrupted, has_session);
         }
         // The pipe closed, so the process is ending or gone; reap it either way.
         self.disconnect();
@@ -374,19 +393,8 @@ or confirm something"
 
 impl RunControl for GrokAcpRun {
     fn stop(&self) {
-        if self.journal.is_finished() {
-            return;
-        }
-        let (sid, peer) = {
-            let mut g = self.state.lock().unwrap();
-            g.stop_reason = Some(RunOutcome::Cancelled);
-            (g.session_id.clone(), g.peer.clone())
-        };
-        if sid.is_none() && self.spec.resume.is_none() {
-            self.journal.finish(RunOutcome::Cancelled);
-            self.disconnect();
-        } else if let (Some(sid), Some(peer)) = (sid, peer) {
-            peer.notify("session/cancel", json!({"sessionId": sid}));
+        if let Some(me) = self.this.upgrade() {
+            me.cancel(RunOutcome::Cancelled);
         }
     }
 

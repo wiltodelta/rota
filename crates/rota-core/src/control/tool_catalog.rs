@@ -106,7 +106,7 @@ Manual runs and skipped slots do not count. Changing scheduling fields resets th
             "quiet".into(),
             Self::prop(
                 json!("boolean"),
-                "Tell the user only when a run fails: a successful run sends no notification and is filed as read. Default false.",
+                "Stay silent about unattended success: a successful run the user did not write in sends no notification and is filed as read. Failures, questions and notify_user still reach the user. Default false.",
             ),
         );
         m.insert(

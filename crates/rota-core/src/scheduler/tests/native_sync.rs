@@ -275,6 +275,17 @@ fn only_the_latest_record_of_a_conversation_follows_it() {
     assert_eq!(f.chat().len(), 2);
 }
 
+/// Processor time of this thread: unlike the clock, other work on a loaded Mac does not add to it.
+fn thread_cpu_seconds() -> i64 {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid timespec to write into.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
+    time.tv_sec
+}
+
 #[test]
 fn a_long_chat_opens_in_linear_time() {
     let f = Finished::new(Harness::Claude);
@@ -292,12 +303,9 @@ fn a_long_chat_opens_in_linear_time() {
         .open(TranscriptReader::journal_path(&log))
         .unwrap();
     file.write_all(body.as_bytes()).unwrap();
-    let started = std::time::Instant::now();
+    let started = thread_cpu_seconds();
     let journal = TranscriptJournal::open(&log, true, 0).unwrap();
+    let spent = thread_cpu_seconds() - started;
     assert_eq!(journal.next_id, 60_002);
-    assert!(
-        started.elapsed().as_secs() < 10,
-        "opening took {:?}",
-        started.elapsed()
-    );
+    assert!(spent < 10, "opening took {spent} s of processor time");
 }

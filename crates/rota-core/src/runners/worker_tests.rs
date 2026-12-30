@@ -54,6 +54,60 @@ fn claude_send_and_stop_return_at_once_and_type_in_order() {
 }
 
 #[test]
+fn claude_long_message_is_typed_whole_in_pieces_screen_accepts() {
+    let fake = FakeScreen::new(0.0);
+    let run = claude_run(&fake);
+    let message = "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442} ".repeat(300);
+    run.send(&message);
+
+    let calls = fake.wait_for(Duration::from_secs(15), |c| {
+        c.iter().any(|(_, a)| a.ends_with("|stuff|\r"))
+    });
+    let pieces: Vec<&str> = calls
+        .iter()
+        .map(|(_, a)| a.split_once("|stuff|").unwrap().1)
+        .collect();
+    assert!(pieces.iter().all(|p| p.len() <= 700), "screen drops longer text");
+    assert_eq!(pieces.concat(), format!("\x1B[200~{message}\x1B[201~\r"));
+}
+
+#[test]
+fn claude_stop_before_the_launch_starts_nothing() {
+    let fake = FakeScreen::new(0.0);
+    let run = claude_run(&fake);
+    run.stop();
+    let launching = Arc::clone(&run);
+    std::thread::spawn(move || launching.launch_worker());
+
+    assert!(run.journal.wait_finished(Duration::from_secs(15)));
+    assert!(journal_text(&fake.dir).contains("Stopped after"));
+    assert!(!fake.commands().iter().any(|(_, a)| a.contains("-dmS")));
+}
+
+#[test]
+fn claude_stop_racing_the_launch_ends_the_new_screen() {
+    let mut fake = FakeScreen::new(0.0);
+    let run = claude_run(&fake);
+    let name = ClaudeInteractiveRun::screen_name(SESSION);
+    let launching = Arc::clone(&run);
+    std::thread::spawn(move || launching.launch_worker());
+    fake.wait_for(Duration::from_secs(15), |c| {
+        c.iter().any(|(_, a)| a.contains("-dmS"))
+    });
+    run.stop();
+    // Stop looks for a screen before the new one is listed.
+    fake.wait_for(Duration::from_secs(15), |c| {
+        c.iter().any(|(_, a)| a.ends_with("-X|quit"))
+    });
+    let root = fake.process();
+    fake.list(root, &name);
+
+    let quit = format!("-S|{root}.{name}|-X|quit");
+    let calls = fake.wait_for(Duration::from_secs(15), |c| c.iter().any(|(_, a)| *a == quit));
+    assert!(calls.iter().any(|(_, a)| *a == quit), "{calls:?}");
+}
+
+#[test]
 fn claude_exit_quit_spares_a_finished_run_and_a_later_screen() {
     let mut fake = FakeScreen::new(0.0);
     let name = ClaudeInteractiveRun::screen_name(SESSION);

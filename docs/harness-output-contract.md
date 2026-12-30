@@ -26,20 +26,22 @@ personal session data never belongs in fixtures.
 
 ## Event to presentation mapping
 
+A row names a file of `crates/rota-core/tests/` only where that file covers it.
+
 | Native concept | Rota presentation | Adapters and regression coverage |
 |---|---|---|
-| Answer text and block boundaries | Ordered agent entries; deltas append to the matching message | Both Claude hosts, Codex RPC/terminal, Grok live/archive, Antigravity stream/archive, Pi RPC/session file. `TranscriptBoundaryTests`, `TranscriptAdapterTests`, `TerminalTranscriptTests`. |
-| Exposed reasoning | Separate, collapsed Reasoning disclosure | Same agent adapters; Antigravity supplements its stream from its archive. `TranscriptAdapterTests`, `HarnessContractTests`. Hidden reasoning is never inferred. |
-| Tool text and text resources | Literal selectable output, in provider order | Both Claude hosts, Codex RPC/terminal, Grok live/archive and Pi RPC/session file share `ToolOutput`; Antigravity preserves string output. `SessionContentTests`, `TranscriptAdapterTests`. |
-| Codex `functionCallOutput` | Standalone string or block-array tool output | `CodexItemOutput`; `ToolContentContractTests`. Terminal records retain their separate snake-case types. |
-| Tool images | Session-owned preview, readable image label in logs | Claude results, Codex RPC/terminal, Grok ACP/archive, including ACP `uri` references, and Pi tool results (`pi_processes`). `SessionContentTests`, `ToolContentContractTests`. Antigravity has no verified structured image result block. |
-| File changes | Codex per-file diff disclosures; Grok literal Before/After output | `CodexItemOutput`, `GrokToolOutput`; `SessionContentTests`, `TranscriptAdapterTests`. Generic prose is never guessed to be a diff. |
-| MCP resource links | Title/name, MIME type and URI as literal text | Shared block adapters; `ToolContentContractTests`. Display does not fetch or open a resource. |
-| Unsupported content blocks | Notice naming the type, with available display metadata/text | Shared block adapters and unknown Grok tool-content wrappers; `ToolContentContractTests`. Supported neighbors retain their order. |
-| Tool and run failures | Available failure text and native final outcome | Antigravity stream/archive (its `finished_reason` outranks status, and stale historical `result` errors after a completed response do not fail the turn), Claude result/API errors, Codex error/turn notifications and `mcpToolCall` errors, Pi's `stopReason: error` with `errorMessage` and tool `isError`. `SessionContentTests`, `AntigravityTests`, `pi_processes`. A tool failure does not itself declare the whole run failed. |
+| Answer text and block boundaries | Ordered agent entries; deltas append to the matching message | Both Claude hosts, Codex RPC/terminal, Grok live/archive, Antigravity stream/archive, Pi RPC/session file. |
+| Exposed reasoning | Separate, collapsed Reasoning disclosure | Same agent adapters; Antigravity supplements its stream from its archive. Hidden reasoning is never inferred. |
+| Tool text and text resources | Literal selectable output, in provider order | Both Claude hosts, Codex RPC/terminal, Grok live/archive and Pi RPC/session file share `ToolOutput`; Antigravity preserves string output. |
+| Codex `functionCallOutput` | Standalone string or block-array tool output | `CodexItemOutput`. Terminal records retain their separate snake-case types. |
+| Tool images | Session-owned preview, readable image label in logs | Claude results, Codex RPC/terminal, Grok ACP/archive, including ACP `uri` references, and Pi tool results (`pi_processes`). Antigravity has no verified structured image result block. |
+| File changes | Codex per-file diff disclosures; Grok literal Before/After output | `CodexItemOutput`, `GrokToolOutput`. Generic prose is never guessed to be a diff. |
+| MCP resource links | Title/name, MIME type and URI as literal text | Shared block adapters. Display does not fetch or open a resource. |
+| Unsupported content blocks | Notice naming the type, with available display metadata/text | Shared block adapters and unknown Grok tool-content wrappers. Supported neighbors retain their order. |
+| Tool and run failures | Available failure text and native final outcome | Antigravity stream/archive (its `finished_reason` outranks status, and stale historical `result` errors after a completed response do not fail the turn), Claude result/API errors, Codex error/turn notifications and `mcpToolCall` errors, Pi's `stopReason: error` with `errorMessage` and tool `isError` (`pi_processes`). A tool failure does not itself declare the whole run failed. |
 | Codex `model/verification` | Turn-scoped status note (`Trusted Access for Cyber` or unsupported requirement) | `CodexDaemonRun`, `CodexItemOutput`; `installed_harness_contracts`. Does not invent a form, URL or final outcome. |
-| Questions and approvals | Native choices/forms, or an unreadable-dialog notice with Terminal access | `AgentQuestionTests`, `AntigravityQuestionTests`, `ClaudeDialogRecoveryTests`, `pi_processes` (Pi extension dialogs). Choices are never invented from prose. |
-| Child-agent activity | Brief parent-session status, separate from its answer | `SessionContentTests`. Antigravity's completed invocation confirms launch, not child completion. |
+| Questions and approvals | Native choices/forms, or an unreadable-dialog notice with Terminal access | `QuestionRequest` and the dialog bridge; `pi_processes` (Pi extension dialogs). Choices are never invented from prose. |
+| Child-agent activity | Brief parent-session status, separate from its answer | Antigravity's completed invocation confirms launch, not child completion. |
 | Shell stdout/stderr | Existing literal log | Shell has no model content-block protocol. `live_harnesses` covers exit status and output. |
 
 ## Unsupported content and deliberate limits
