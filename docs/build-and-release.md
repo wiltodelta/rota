@@ -9,7 +9,7 @@
 `vX.Y.Z` tag (`0.0.0` before the first one; CI refuses a build without a tag), a
 check that the binary carries the macOS 26 SDK stamp from `Package.swift`,
 bundled `IBM Plex Sans` and `JetBrains Mono` fonts (`Contents/Resources/Rota_Rota.bundle`),
-`Sparkle.framework` 2.11.1, the `Info.plist`, and one
+`Sparkle.framework` 2.10.0, the `Info.plist`, and one
 `Assets.car` compiled by `actool` from the Icon Composer icon (`App Icon.icon`),
 the menu bar template images (`MenuIcons.xcassets`), and `HarnessLogos.xcassets`.
 `scripts/draw-icon.py` writes the icon and menu bar template assets from one
