@@ -11,7 +11,7 @@ struct SessionRestartMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(model.restartChoices(for: record), id: \.harness) { harness, installed in
+            ForEach(model.agentChoices(), id: \.harness) { harness, installed in
                 Button(harness.title) {
                     restarting = true
                     Task {
@@ -38,7 +38,8 @@ struct SessionRestartMenu: View {
         .accessibilityLabel("Restart With…")
         .disabled(restarting || !model.scheduler.canRestart(record))
         .help(record.isReconnecting ? RunRecord.reconnectingHelp
-            : "Start a new session with this conversation's context. Uses the chosen agent's default model.")
+            : "Start a new session with this conversation's context. "
+            + "The same agent keeps its model, another one uses its default.")
         .accessibilityIdentifier(identifier)
     }
 }

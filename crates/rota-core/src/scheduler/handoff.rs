@@ -14,7 +14,7 @@ use crate::scheduler::Scheduler;
 use crate::storage::{RunLease, atomic_write_bytes};
 use crate::transcript::{TranscriptItem, TranscriptItemKind, TranscriptReader, TranscriptTurn, shell_quote};
 
-/// Transcript context builder and usage-limit detector for cross-harness session restarts.
+/// Transcript context builder and usage-limit detector for session restarts.
 pub struct SessionRestart;
 
 impl SessionRestart {
@@ -142,8 +142,8 @@ impl Scheduler {
         let Some(stored) = self.current_record(session_id) else {
             return Err(format!("No session {session_id}."));
         };
-        if harness == stored.harness || !self.can_restart(&stored) {
-            return Err("This session cannot be restarted on that harness.".to_string());
+        if !self.can_restart(&stored) {
+            return Err("Only a finished agent session can be restarted.".to_string());
         }
         let Some((orig_req, handoff)) = SessionRestart::context(&stored) else {
             let msg = "Couldn't read this session's history. Open its log before restarting.".to_string();
@@ -158,6 +158,12 @@ impl Scheduler {
         }
         let Some(routine) = self.routine(&source.routine_id) else {
             return Err(format!("No routine {}.", source.routine_id));
+        };
+        // Model names belong to one harness: only a restart on the same one can keep them.
+        let (model, effort) = if harness == source.harness && model.is_none() && effort.is_none() {
+            (source.model, source.effort)
+        } else {
+            (model, effort)
         };
         self.launch_fresh(&routine, harness, model, effort, |rec| {
             rec.original_request = Some(orig_req);

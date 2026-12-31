@@ -16,7 +16,7 @@ struct ShellDiscussionComposer: View {
 
     var body: some View {
         // Installed agents are checked on disk: once per update, shared by the picker and Send.
-        let choices = model.restartChoices(for: record)
+        let choices = model.agentChoices()
         let agent = model.discussionAgent(in: choices)
         let canSend = !message.isEmpty && !starting && agent != nil && model.scheduler.canDiscuss(record)
         VStack(alignment: .leading, spacing: metrics.points(8)) {

@@ -161,11 +161,13 @@ The daily check still runs in Shell.
   Each routine's session list shows the last reply or command output beside
   its date, agent, duration and status. Pending questions take precedence over
   earlier replies, and failures show their recorded reason.
-  **Restart With…** starts a finished agent session in another installed harness,
-  with its original request and recent transcript as context. Rota opens the new
-  session and keeps the original in history. The routine's scheduled harness,
-  model, effort and next run stay unchanged; the new session uses the target
-  harness's default model and effort. Stop an active run before restarting it.
+  **Restart With…** continues a finished agent session in a new one, on the same
+  harness or any other installed one, with its original request and recent
+  transcript as context. Rota opens the new session and keeps the original in
+  history. The routine's scheduled harness, model, effort and next run stay
+  unchanged. On the same harness the new session keeps the session's model and
+  effort; on another it uses that harness's defaults. Stop an active run before
+  restarting it.
   When the latest turn reports a usage or rate limit, a banner offers the same
   choice. Shell sessions are discussed from their field instead. A missing or unreadable source log must
   be resolved before restarting.
