@@ -113,7 +113,7 @@ struct SessionCommands: Commands {
                 .disabled(record == nil)
             Menu("Restart With") {
                 if let record {
-                    ForEach(model.restartChoices(for: record), id: \.harness) { harness, installed in
+                    ForEach(model.agentChoices(), id: \.harness) { harness, installed in
                         Button(harness.title) { Task { await model.restart(record, with: harness) } }
                             .disabled(!installed)
                     }
@@ -134,7 +134,7 @@ struct SessionCommands: Commands {
             // The keyboard route to a Shell session's agent picker: choose, then write in the field.
             Menu("Ask Agent About Run") {
                 if let record, model.scheduler.canDiscuss(record) {
-                    let choices = model.restartChoices(for: record)
+                    let choices = model.agentChoices()
                     let agent = model.discussionAgent(in: choices)
                     DiscussionChoices(model: model, choices: choices, agent: agent,
                                       picked: model.keyboard.focusComposer)

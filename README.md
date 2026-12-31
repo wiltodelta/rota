@@ -94,7 +94,8 @@ of the same routine.
 
 If a session hits a usage limit, **Restart With…** lets you continue in another
 harness with the conversation as context. The same action is available for any
-finished agent session, without changing the routine's scheduled harness.
+finished agent session, on the same harness or another, without changing the
+routine's scheduled harness.
 
 If the Shell check flags a line, open that run and ask an agent
 "Would trimming this line change the way the Markdown renders?"

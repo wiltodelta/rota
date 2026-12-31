@@ -1538,6 +1538,8 @@ if [[ "$LIVE" == --restart-only ]]; then
         capture "Session restart check" "$appearance-restart-limit"
         "$DRIVER" press restartSession
         check wait_exists Antigravity
+        # The session's own agent is a choice too.
+        check "$DRIVER" exists restartWith-claude
         capture "Session restart check" "$appearance-restart-menu"
         "$DRIVER" key escape
         "$DRIVER" press restartSessionAfterLimit

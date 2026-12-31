@@ -291,6 +291,10 @@ fn questions_parallel_sessions_unread_counts_and_synchronous_completion() {
 #[test]
 fn sleep_and_network_resilience_and_handoff_sessions() {
     let (tmp, sched, launcher, _notifier, _clock) = setup();
+    let finish_last = |outcome| {
+        let finished = Arc::clone(&launcher.events.lock().unwrap().last().unwrap().finished);
+        finished(outcome);
+    };
     let proj = tmp.0.join("project").to_string_lossy().into_owned();
     sched
         .create_routine(Routine::new(
@@ -313,22 +317,14 @@ fn sleep_and_network_resilience_and_handoff_sessions() {
     // Sleep cuts off the run -> auto-resumes up to RESUME_LIMIT (2), then stops.
     for expected_resumes in 1..=Scheduler::RESUME_LIMIT {
         sched.system_will_sleep();
-        let finished = {
-            let events = launcher.events.lock().unwrap();
-            Arc::clone(&events.last().unwrap().finished)
-        };
-        finished(RunOutcome::Interrupted);
+        finish_last(RunOutcome::Interrupted);
         assert_eq!(
             sched.current_record(rec.id).unwrap().resumes,
             Some(expected_resumes)
         );
     }
     sched.system_will_sleep();
-    let finished = {
-        let events = launcher.events.lock().unwrap();
-        Arc::clone(&events.last().unwrap().finished)
-    };
-    finished(RunOutcome::Interrupted);
+    finish_last(RunOutcome::Interrupted);
     assert!(!sched.is_running("resilient"), "stops at resume limit");
 
     // Restart finished Claude session onto Codex!
@@ -337,11 +333,20 @@ fn sleep_and_network_resilience_and_handoff_sessions() {
         .unwrap();
     assert_eq!(restarted.harness, Harness::Codex);
     assert_eq!(restarted.original_request.as_deref(), Some("Analyze"));
-    let finished = {
-        let events = launcher.events.lock().unwrap();
-        Arc::clone(&events.last().unwrap().finished)
-    };
-    finished(RunOutcome::Succeeded);
+    finish_last(RunOutcome::Succeeded);
+
+    // Its own harness is a choice too and keeps the model; another one starts on its default.
+    let mut source = restarted;
+    for (harness, model) in [(Harness::Codex, Some("gpt-5")), (Harness::Claude, None)] {
+        std::fs::write(source.log_path.as_deref().unwrap(), "[you] Continue\nDone.\n").unwrap();
+        let next = sched.restart_session(source.id, harness, None, None).unwrap();
+        assert_ne!(next.id, source.id);
+        assert_eq!(next.harness, harness);
+        assert_eq!(next.model.as_deref(), model);
+        assert_eq!(next.original_request.as_deref(), Some("Analyze"));
+        finish_last(RunOutcome::Succeeded);
+        source = next;
+    }
 
     // Discuss a finished Shell session and open an agent session in Terminal via seam!
     sched
@@ -359,11 +364,7 @@ fn sleep_and_network_resilience_and_handoff_sessions() {
     let sh_log = PathBuf::from(sched.current_record(sh.id).unwrap().log_path.unwrap());
     std::fs::create_dir_all(sh_log.parent().unwrap()).unwrap();
     std::fs::write(&sh_log, "[you] echo backup ok\nbackup ok\n").unwrap();
-    let sh_finished = {
-        let events = launcher.events.lock().unwrap();
-        Arc::clone(&events.last().unwrap().finished)
-    };
-    sh_finished(RunOutcome::Succeeded);
+    finish_last(RunOutcome::Succeeded);
 
     let disc = sched
         .discuss_shell_session(sh.id, Harness::Codex, "Why did it say ok?", None, None)

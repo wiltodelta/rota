@@ -222,10 +222,9 @@ extension AppModel {
         record.logPath.map { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: $0)]) }
     }
 
-    /// Agents a session can restart on, or a Shell session be discussed with: every other one,
-    /// with whether it is installed.
-    func restartChoices(for record: RunRecord) -> [(harness: Harness, installed: Bool)] {
-        Harness.agents.filter { $0 != record.harness }.map {
+    /// Agents a session can restart on, or a Shell session be discussed with, with whether each is installed.
+    func agentChoices() -> [(harness: Harness, installed: Bool)] {
+        Harness.agents.map {
             ($0, FileManager.default.isExecutableFile(atPath: scheduler.executable($0)))
         }
     }

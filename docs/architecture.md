@@ -65,8 +65,8 @@ flowchart LR
   `--model`/`--effort` and Grok `--model`/`--reasoning-effort` through
   `LaunchSpec.modelFlags`, Codex fields in `thread/start` and `turn/start`. A
   session keeps its original harness. `Scheduler.restart` creates a separate manual
-  session on another agent harness, using the target's default model and effort;
-  it never saves the temporary choice to the routine. `ModelCatalog` lists the choices without
+  session on any agent harness and never saves the choice to the routine: the same
+  harness keeps the session's model and effort, another one uses its defaults. `ModelCatalog` lists the choices without
   spending quota: Codex `model/list` with each model's efforts, `grok models`,
   and Claude's control initialization with resolved model IDs and efforts.
   Claude, Codex and Grok write the model the CLI actually picked into their
@@ -181,7 +181,7 @@ flowchart LR
   session never counts as unread. Once the user writes into a session (chat
   message, question answer, shell discussion, terminal input, or continuing the
   session outside Rota), `RunRecord.user_interacted` (`userInteracted`) is set
-  and persists across continuations and cross-harness restarts; that session
+  and persists across continuations and restarts; that session
   then uses normal completion notifications and unread tracking, while later
   unattended runs of the routine stay quiet. Failures, skips, pauses, questions
   and `notify_user` notices are unchanged.
@@ -1829,7 +1829,7 @@ service that may host somebody else's work.
 | Message while running | joins turn | terminal input | steer | queued prompt | queued prompt | steer | Terminal |
 | Continue finished session | yes | yes | yes | yes | yes | yes | n/a |
 | Next run on another model and effort | `--model`/`--effort` on resume | `--model`/`--effort` on resume | `turn/start` fields | `session/set_config_option` after load | flags on resume | `--model`/`--thinking` on resume | n/a |
-| Restart with another agent | new session | new session | new session | new session | new session | new session | discuss with an agent instead |
+| Restart with any agent | new session | new session | new session | new session | new session | new session | discuss with an agent instead |
 | Stop and routine time limit | owned process tree | owned screen/tree | native turn confirmation | native prompt confirmation | owned process tree | native abort, then owned process | owned screen/tree |
 | Native images | image blocks | file references | localImage | ACP image blocks | file references | RPC image blocks | n/a |
 | Questions | hooks/control | hooks, terminal dialogs | RPC/message | ACP | later message | extension dialogs | n/a |
@@ -1875,7 +1875,7 @@ the archive so the timestamped `GENERIC` copy neither duplicates the error nor
 splits adjacent tool output. Its archive reader still preserves archive-only `ERROR_MESSAGE` and failed `GENERIC`
 steps, including diagnostic content; identical error text from a result summary and its native archive appears once.
 
-Cross-harness restart is an explicit user action on a finished session. It uses
+Restart With is an explicit user action on a finished session. It uses
 `TranscriptReader` off the main actor to carry the first user request and a
 bounded recent excerpt of normalized transcript (`SessionRestart.context`), with
 the readable log path for additional context. It does not translate native session IDs or provider options.
