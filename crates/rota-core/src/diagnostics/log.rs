@@ -119,7 +119,7 @@ impl PerformanceEvent {
 }
 
 pub fn format_local_iso(ts: Timestamp) -> String {
-    let z = ts.to_zoned(TimeZone::system());
+    let z = ts.to_zoned_datetime(TimeZone::system());
     let offset_secs = z.offset().seconds();
     if offset_secs == 0 {
         format!(

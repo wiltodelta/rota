@@ -160,13 +160,13 @@ impl ScheduleText {
     }
 
     pub fn format_short_time(ts: Timestamp, tz: &TimeZone) -> String {
-        let z = ts.to_zoned(tz.clone());
+        let z = ts.to_zoned_datetime(tz.clone());
         Self::format_time(z.hour() as u8, z.minute() as u8, Self::hour_cycle())
     }
 
     pub fn format_abbreviated_date_time(ts: Timestamp, tz: &TimeZone) -> String {
         let cycle = Self::hour_cycle();
-        let z = ts.to_zoned(tz.clone());
+        let z = ts.to_zoned_datetime(tz.clone());
         let mon = Self::MONTH_NAMES[(z.month() as usize).saturating_sub(1)];
         let time = Self::format_time(z.hour() as u8, z.minute() as u8, cycle);
         format!("{mon} {}, {} at {time}", z.day(), z.year())
@@ -176,7 +176,7 @@ impl ScheduleText {
         let parts: Vec<i16> = date_id.split('-').filter_map(|p| p.parse().ok()).collect();
         if parts.len() == 3
             && let Ok(d) = jiff::civil::Date::new(parts[0], parts[1] as i8, parts[2] as i8)
-            && let Ok(noon) = d.at(12, 0, 0, 0).to_zoned(tz.clone())
+            && let Ok(noon) = d.at(12, 0, 0, 0).to_zoned_datetime(tz.clone())
         {
             let wd = &Self::DAY_NAMES[noon.weekday().to_sunday_zero_offset() as usize][..3];
             let mon = Self::MONTH_NAMES[(noon.month() as usize).saturating_sub(1)];
@@ -209,7 +209,7 @@ impl ScheduleText {
             .get("INTERVAL")
             .map_or(Some(1), |s| s.parse().ok())
             .filter(|&n| n >= 1)?;
-        let zoned = anchor.map(|ts| ts.to_zoned(tz.clone()));
+        let zoned = anchor.map(|ts| ts.to_zoned_datetime(tz.clone()));
         let anchor_hour = zoned.as_ref().map(|z| z.hour() as u32);
         let anchor_minute = zoned.as_ref().map(|z| z.minute() as u32);
         let anchor_weekday = zoned.as_ref().map(|z| z.weekday().to_sunday_zero_offset() as u32);

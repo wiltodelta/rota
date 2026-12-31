@@ -7,7 +7,7 @@ use uuid::Uuid;
 /// Formats a `Timestamp` as UTC ISO 8601 (`YYYY-MM-DDTHH:MM:SSZ` when whole seconds,
 /// or millisecond precision `.SSSZ` when subsecond is non-zero).
 pub fn format_iso_timestamp(ts: Timestamp) -> String {
-    let z = ts.to_zoned(TimeZone::UTC);
+    let z = ts.to_zoned_datetime(TimeZone::UTC);
     let sub_ns = ts.subsec_nanosecond();
     if sub_ns == 0 {
         format!(
