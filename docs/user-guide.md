@@ -193,6 +193,8 @@ The daily check still runs in Shell.
   shipped with the installed app; the shared catalog and coverage tests keep
   the two interfaces aligned as the control API grows. MCP is optional when an
   agent can use the CLI.
+  The [Rota skill](../skills/rota/SKILL.md) teaches an agent to use either one:
+  `npx skills add wiltodelta/rota --skill rota`.
 - **Answer agents in Rota.** Native questions from Claude Code, Codex,
   Grok Build and Pi extensions appear in the session with their options or input fields. The
   session stays marked as needing your reply until you send an answer or

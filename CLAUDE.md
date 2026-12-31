@@ -31,3 +31,4 @@ Shared rules for our macOS apps: `~/Documents/GitHub/claude-config/docs/macos-ap
 - The interface never waits for the core: user actions go through `Scheduler.perform` (a serial queue), and `callRustRaw` is only for what the core answers from memory. Dispatch queues block signals and children inherit that, so every FFI entry that can start a process begins `UnblockedSignals`.
 - A running session's `RunRecord` exists in `Scheduler` active memory and in its history file; read it with `current_record` and update both copies. Keep running records and pending questions outside retention limits; skipped slots never displace sessions.
 - Public repository: no personal paths, routine names or project names in tracked files or fixtures.
+- `skills/rota/SKILL.md` is the public agent skill (`npx skills add`, or the plugin in `.claude-plugin/marketplace.json`). A change to the `rota` options or the MCP tools updates it in the same change.

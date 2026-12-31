@@ -129,3 +129,32 @@ fn a_refusal_after_starting_rota_is_not_sent_again() {
     assert_eq!(result.unwrap_err().message, "The folder does not exist.");
     assert_eq!(calls, 2, "only an unreachable Rota is asked again");
 }
+
+#[test]
+fn output_to_a_reader_that_left_is_not_an_error() {
+    struct Refusing(std::io::ErrorKind);
+    impl std::io::Write for Refusing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(self.0.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    assert!(crate::write_line(&mut Refusing(std::io::ErrorKind::BrokenPipe), "text").is_ok());
+    assert!(crate::write_line(&mut Refusing(std::io::ErrorKind::StorageFull), "text").is_err());
+}
+
+#[test]
+fn the_skill_names_only_options_the_command_has() {
+    let skill = include_str!("../../../skills/rota/SKILL.md");
+    let options: Vec<&str> = skill
+        .split(|c: char| c.is_whitespace() || c == '`')
+        .filter(|w| w.starts_with("--") && w.len() > 3)
+        .filter(|w| !["--cask", "--check"].contains(w))
+        .collect();
+    assert!(options.contains(&"--schedule"));
+    for option in options {
+        assert!(crate::format::USAGE.contains(option), "rota has no {option}");
+    }
+}

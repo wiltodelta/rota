@@ -1,13 +1,10 @@
 # Rota
 
-**Schedule agents, review results and continue the conversation**
+**Run Claude Code, Codex, Grok Build, Antigravity, Pi and shell commands on a schedule, on your Mac**
 
-Rota is a free, open-source menu bar app that runs Claude Code, Codex, Grok
-Build, Antigravity, Pi and shell commands on a schedule, on your own Mac and
-with your existing accounts.
-
-Run a code review every morning. Open the finished review in Rota and ask
-about a finding, or answer a question that's holding up another run.
+Rota is a free, open-source Mac app for scheduled tasks and automations across
+all your coding agents. Each run opens as a conversation, so you can read the
+result, ask about it, or have an agent fix what it found.
 
 ```bash
 brew install --cask wiltodelta/tap/rota
@@ -31,21 +28,28 @@ let Codex finish the weekly report. Both sessions use sample data.*
 
 ## What you get
 
-- **One schedule for every agent.** Pick the agent, model and effort for each
-  routine, and switch them later without rebuilding the schedule.
-- **Results you can reply to.** Each run is a conversation. Ask a follow-up,
-  attach a file, or restart the session with another agent.
-- **Questions that wait for you.** When an agent needs a decision, the session
-  stays marked until you answer.
-- **Schedules that cope with a real Mac.** A recently missed run starts once
-  when Rota is back, and work cut off by sleep or a lost connection can resume.
-- **Shell routines without AI tokens.** [Schedule a plain
+- **Five agents, one schedule.** Claude Code, Codex, Grok Build, Antigravity and
+  Pi run side by side under your existing accounts. Pick the agent, model and
+  effort for each routine, and see the whole week in one calendar.
+- **Shell first, agent when you need one.** [Schedule a plain
   command](docs/user-guide.md#start-with-a-shell-command) that uses no tokens
-  unless it calls AI itself, then ask an agent about the output when you need help.
-- **Control from your agent.** Tell it "run this every weekday at 9" and it adds
-  the routine through Rota's MCP server or the `rota` command.
-- **Local by design.** Schedules, logs and attachments stay on your Mac. There
-  is no remote analytics and no hosted scheduler.
+  unless it calls AI itself. When it fails, ask your favorite model about that
+  run and let it fix the problem in the same project.
+- **Hit a limit, switch agents.** Restart a session in another agent with the
+  conversation as context. The routine's schedule stays as it was.
+- **Step in at any moment.** Write to an agent while it works, answer its
+  question hours later, or open the session in Terminal and come back.
+- **Your agents can manage it.** Tell one "run this every weekday at 9" and it
+  adds the routine through [MCP, the `rota` command or the Rota
+  skill](#let-agents-manage-routines).
+- **Built for a Mac that sleeps.** A recently missed run starts once when Rota
+  is back. Agent work cut off by sleep or a lost connection can pick up in the
+  same session.
+- **Quiet until something breaks.** A routine can notify you only about
+  failures, and one that keeps failing pauses itself.
+- **Native and local.** The scheduler is written in Rust and the interface in
+  SwiftUI, with no browser engine inside. Schedules and logs stay on your Mac,
+  with no remote analytics.
 
 Already have scheduled tasks in Claude Desktop or the Codex app?
 [Import them](#bring-the-routines-you-already-have).
@@ -185,6 +189,20 @@ rota list
 rota calendar
 rota help
 rota tools
+```
+
+The Rota skill teaches an agent to write a routine that runs well unattended,
+read its results, and ask before it deletes anything:
+
+```bash
+npx skills add wiltodelta/rota --skill rota
+```
+
+In Claude Code you can add it as a plugin instead:
+
+```text
+/plugin marketplace add wiltodelta/rota
+/plugin install rota@rota
 ```
 
 ## Your Mac, your agent accounts

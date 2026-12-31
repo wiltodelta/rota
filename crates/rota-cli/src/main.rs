@@ -4,6 +4,7 @@ mod mcp;
 mod tests;
 
 use std::collections::HashMap;
+use std::io::{ErrorKind, Write};
 use std::time::{Duration, Instant};
 
 use jiff::tz::TimeZone;
@@ -48,23 +49,31 @@ fn wait_for_rota(
     }
 }
 
+fn print(text: &str) -> Result<(), String> {
+    write_line(&mut std::io::stdout().lock(), text)
+}
+
+/// `println!` panics when the reader has left, as `head` does once it has its lines.
+fn write_line(out: &mut impl Write, text: &str) -> Result<(), String> {
+    match writeln!(out, "{text}") {
+        Err(err) if err.kind() != ErrorKind::BrokenPipe => Err(err.to_string()),
+        _ => Ok(()),
+    }
+}
+
 fn run_cli(raw: &[String]) -> Result<(), String> {
     let arguments = CliArguments::parse(raw).map_err(|e| e.message)?;
     if arguments.flags.contains("version") {
-        println!("{}", bundle_short_version());
-        return Ok(());
+        return print(&bundle_short_version());
     }
     let Some(command) = arguments.positional.first().map(String::as_str) else {
-        println!("{USAGE}");
-        return Ok(());
+        return print(USAGE);
     };
     if command == "version" {
-        println!("{}", bundle_short_version());
-        return Ok(());
+        return print(&bundle_short_version());
     }
     if command == "help" || arguments.flags.contains("help") {
-        println!("{USAGE}");
-        return Ok(());
+        return print(USAGE);
     }
     if command == "question-hook" {
         return QuestionHook::run();
@@ -89,19 +98,17 @@ fn run_cli(raw: &[String]) -> Result<(), String> {
                 schema
             })
             .collect();
-        println!("{}", format_sorted_pretty_json(&Value::Array(tools)));
-        return Ok(());
+        return print(&format_sorted_pretty_json(&Value::Array(tools)));
     }
 
     let canonical = ControlCli::canonical_command(command);
     let (method, params) = ControlCli::request(command, &arguments, &env).map_err(|e| e.message)?;
     let result = request_control(&method, params).map_err(|e| e.message)?;
     if arguments.flags.contains("json") {
-        println!("{}", format_sorted_pretty_json(&result));
+        print(&format_sorted_pretty_json(&result))
     } else {
-        println!("{}", format_human(&result, canonical, &TimeZone::system()));
+        print(&format_human(&result, canonical, &TimeZone::system()))
     }
-    Ok(())
 }
 
 fn main() {

@@ -1,0 +1,19 @@
+{
+  "name": "rota",
+  "owner": {
+    "name": "wiltodelta",
+    "url": "https://github.com/wiltodelta"
+  },
+  "metadata": {
+    "description": "Agent skill for Rota, the Mac app that runs Claude Code, Codex, Grok Build, Antigravity, Pi and shell commands on a schedule."
+  },
+  "plugins": [
+    {
+      "name": "rota",
+      "description": "Schedule and manage recurring agent work on a Mac through the Rota app and its rota command.",
+      "source": "./skills",
+      "strict": false,
+      "skills": ["./rota"]
+    }
+  ]
+}
