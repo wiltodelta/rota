@@ -180,6 +180,26 @@ final class PerformanceTests: XCTestCase {
         XCTAssertEqual(continued.items.last?.text, "Said outside Rota")
     }
 
+    /// The core sends only changed texts, so later reads must still match a fresh one.
+    func testLaterReadsMatchAFreshOne() async throws {
+        let log = try temporaryFolder().appendingPathComponent("live.log")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let journal = RunJournal(output: try FileHandle(forWritingTo: log),
+                                 events: RunEvents(session: { _ in }, finished: { _ in }),
+                                 transcript: try TranscriptJournal(log: log, resuming: false, logSize: 0))
+        for index in 0..<60 { journal.record(index % 2 == 0 ? .user : .output, "Text \(index)") }
+        let reader = TranscriptSessionReader()
+        _ = await reader.read(log: log, shell: false, finished: false)
+        _ = await reader.read(log: log, shell: false, finished: false, earlier: true)
+        journal.record(.agent, "Answer")
+        let later = await reader.read(log: log, shell: false, finished: false)
+
+        var fresh = TranscriptReader()
+        let whole = fresh.read(log: log)
+        XCTAssertEqual(later.items, whole.items)
+        XCTAssertEqual(later.items.count, 61)
+    }
+
     func testALongStallAsksForOneStack() throws {
         var probes = PerformanceProbeState()
         let probe = try XCTUnwrap(probes.begin(at: 10))

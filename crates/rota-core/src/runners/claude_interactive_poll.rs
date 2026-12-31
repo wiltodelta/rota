@@ -6,7 +6,7 @@ use std::time::Duration;
 use rota_platform::OwnedProcess;
 use serde_json::Value;
 
-use crate::model::SessionConfiguration;
+use crate::model::{RunOutcome, SessionConfiguration};
 use crate::runners::{ClaudeInteractiveRun, ClaudeTranscript, ScreenRun, StreamJsonFormatter};
 use crate::transcript::{Outgoing, TranscriptItemKind, TranscriptService, take_lines};
 
@@ -79,6 +79,43 @@ impl ClaudeInteractiveRun {
         });
     }
 
+    /// Claude reads its input from now on: types the messages that waited for it.
+    pub(super) fn take_input(&self) {
+        {
+            let mut g = self.state.lock().unwrap();
+            if g.takes_input || g.stop_reason.is_some() {
+                return;
+            }
+            g.takes_input = true;
+        }
+        self.on_worker(|run| run.type_queued());
+    }
+
+    pub(super) fn type_queued(&self) {
+        let messages = {
+            let mut g = self.state.lock().unwrap();
+            if !g.takes_input {
+                return;
+            }
+            std::mem::take(&mut g.queued)
+        };
+        for message in messages {
+            ScreenRun::type_keys(&self.name, &format!("\x1B[200~{message}\x1B[201~"));
+            ScreenRun::type_keys(&self.name, "\r");
+        }
+    }
+
+    /// Finishes the run, settling the messages it never typed.
+    pub(super) fn conclude(&self, outcome: RunOutcome) {
+        let queued = {
+            let mut g = self.state.lock().unwrap();
+            g.exiting = true;
+            std::mem::take(&mut g.queued)
+        };
+        self.journal.settle_queued(queued, false, &outcome);
+        self.journal.finish(outcome);
+    }
+
     pub(super) fn read_effort(&self) {
         let Ok(raw) = std::fs::read_to_string(&self.effort_file) else {
             return;
@@ -120,6 +157,9 @@ impl ClaudeInteractiveRun {
             g.partial.extend_from_slice(&buf);
             take_lines(&mut g.partial)
         };
+        if !lines.is_empty() {
+            self.take_input();
+        }
         for line in lines {
             self.handle_entry(&line);
         }

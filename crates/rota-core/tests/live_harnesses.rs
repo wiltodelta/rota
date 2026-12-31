@@ -164,7 +164,7 @@ fn check_tool_output(harness: Harness, model: Option<&str>, effort: Option<&str>
     let res = run_live(dir.path(), harness, &prompt, None, model, effort, None);
     assert_eq!(res.outcome, RunOutcome::Succeeded, "{}", res.log_text);
     let mut reader = TranscriptReader::default();
-    let items = reader.read(&res.log_path, false, true).items;
+    let items = &reader.read(&res.log_path, false, true).items;
     assert!(
         items.iter().any(|i| i.kind == TranscriptItemKind::Tool),
         "missing tool item for {}:\n{}",

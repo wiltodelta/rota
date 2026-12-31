@@ -21,8 +21,67 @@ fn events() -> RunEvents {
 }
 
 fn claude_run(fake: &FakeScreen) -> Arc<ClaudeInteractiveRun> {
+    let run = starting_claude_run(fake);
+    run.take_input();
+    run
+}
+
+/// A run whose Claude has not written to its transcript yet.
+fn starting_claude_run(fake: &FakeScreen) -> Arc<ClaudeInteractiveRun> {
     let journal = journal(&fake.dir, events());
     ClaudeInteractiveRun::new_for_test(spec(&fake.dir), journal, SESSION, &fake.dir, Arc::new(|| 0.0))
+}
+
+#[test]
+fn claude_types_an_early_message_once_it_takes_input() {
+    let fake = FakeScreen::new(0.0);
+    let run = starting_claude_run(&fake);
+    let transcript = fake.dir.join("native.jsonl");
+    std::fs::write(&transcript, b"").unwrap();
+    run.state.lock().unwrap().transcript = Some(transcript.clone());
+
+    run.send("first");
+    run.send("second");
+    run.read_transcript();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        fake.commands().is_empty(),
+        "nothing is typed into a starting Claude"
+    );
+
+    std::fs::write(&transcript, b"{\"type\":\"mode\"}\n").unwrap();
+    run.read_transcript();
+    let calls = fake.wait_for(Duration::from_secs(15), |c| c.len() >= 4);
+    let typed: String = calls
+        .iter()
+        .map(|(_, a)| a.split_once("|stuff|").unwrap().1)
+        .collect();
+    assert_eq!(typed, "\x1B[200~first\x1B[201~\r\x1B[200~second\x1B[201~\r");
+}
+
+#[test]
+fn claude_says_an_early_message_was_not_delivered_when_it_never_starts() {
+    let fake = FakeScreen::new(0.0);
+    let run = starting_claude_run(&fake);
+    run.send("hello");
+    run.finish(1);
+    assert!(journal_text(&fake.dir).contains("message not delivered"));
+    assert!(fake.commands().is_empty());
+}
+
+#[test]
+fn claude_stop_keeps_an_early_message_from_being_typed() {
+    let fake = FakeScreen::new(0.0);
+    let run = starting_claude_run(&fake);
+    run.send("hello");
+    run.stop();
+    run.take_input();
+    let calls = fake.wait_for(Duration::from_secs(15), |c| {
+        c.iter().any(|(_, a)| a.ends_with("-X|quit"))
+    });
+    assert!(!calls.iter().any(|(_, a)| a.contains("hello")), "{calls:?}");
+    run.finish(0);
+    assert!(journal_text(&fake.dir).contains("message not delivered"));
 }
 
 #[test]

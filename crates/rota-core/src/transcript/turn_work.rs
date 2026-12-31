@@ -159,23 +159,22 @@ impl TranscriptService {
 pub struct TranscriptOrder;
 
 impl TranscriptOrder {
-    pub fn align_same_step_reasoning(items: &[TranscriptItem]) -> Vec<TranscriptItem> {
-        let mut result = items.to_vec();
+    pub fn align_same_step_reasoning(mut items: Vec<TranscriptItem>) -> Vec<TranscriptItem> {
         let mut index = 0usize;
-        while index < result.len() {
-            let Some(stem) = Self::antigravity_text_stem(&result[index]) else {
+        while index < items.len() {
+            let Some(stem) = Self::antigravity_text_stem(&items[index]) else {
                 index += 1;
                 continue;
             };
-            let Some(match_idx) = Self::matching_thinking_index(&stem, index, &result) else {
+            let Some(match_idx) = Self::matching_thinking_index(&stem, index, &items) else {
                 index += 1;
                 continue;
             };
-            let thinking = result.remove(match_idx);
-            result.insert(index, thinking);
+            let thinking = items.remove(match_idx);
+            items.insert(index, thinking);
             index += 2;
         }
-        result
+        items
     }
 
     fn antigravity_text_stem(item: &TranscriptItem) -> Option<String> {
@@ -268,7 +267,7 @@ pub enum ChatRow {
 
 impl ChatRow {
     pub fn group(items: &[TranscriptItem]) -> Vec<Self> {
-        let aligned = TranscriptOrder::align_same_step_reasoning(items);
+        let aligned = TranscriptOrder::align_same_step_reasoning(items.to_vec());
         let base = WorkRow::group(&aligned);
         let mut out = Vec::new();
         let mut run = Vec::new();

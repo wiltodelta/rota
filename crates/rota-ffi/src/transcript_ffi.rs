@@ -1,12 +1,14 @@
+use std::collections::HashMap;
 use std::ffi::c_char;
 use std::fs::OpenOptions;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
 
 use rota_core::{
     Harness, RunEvents, RunJournal, RunOutcome, RunRecord, SessionPreview, TranscriptItemKind,
-    TranscriptJournal, TranscriptReader,
+    TranscriptJournal, TranscriptReader, TranscriptSnapshot,
 };
 use serde::Serialize;
 
@@ -14,6 +16,56 @@ use crate::{cstr_to_str, err_envelope, ok_envelope};
 
 pub struct RotaReaderHandle {
     reader: TranscriptReader,
+    /// Hash of the text last sent for each item. A chat is polled every second and may hold
+    /// megabytes of tool output, so a text the other side already has is not sent again.
+    sent: HashMap<usize, u64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReaderItem<'a> {
+    id: usize,
+    kind: TranscriptItemKind,
+    /// Missing when it has not changed since the previous read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<&'a str>,
+    is_complete: bool,
+    #[serde(rename = "nativeID", skip_serializing_if = "Option::is_none")]
+    native_id: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReaderReply<'a> {
+    items: Vec<ReaderItem<'a>>,
+    structured: bool,
+    problem: Option<&'a str>,
+    has_earlier: bool,
+}
+
+impl RotaReaderHandle {
+    fn reply<'a>(&mut self, snapshot: &'a TranscriptSnapshot) -> ReaderReply<'a> {
+        let known = std::mem::take(&mut self.sent);
+        let items = snapshot.items.iter().map(|item| {
+            let mut hasher = DefaultHasher::new();
+            item.text.hash(&mut hasher);
+            let hash = hasher.finish();
+            self.sent.insert(item.id, hash);
+            ReaderItem {
+                id: item.id,
+                kind: item.kind,
+                text: (known.get(&item.id) != Some(&hash)).then_some(item.text.as_str()),
+                is_complete: item.is_complete,
+                native_id: item.native_id.as_deref(),
+            }
+        });
+        ReaderReply {
+            items: items.collect(),
+            structured: snapshot.structured,
+            problem: snapshot.problem.as_deref(),
+            has_earlier: snapshot.has_earlier,
+        }
+    }
 }
 
 pub struct RotaJournalHandle {
@@ -32,10 +84,12 @@ pub extern "C" fn rota_reader_create(page_size: i64, settle_writes: bool) -> *mu
     let ps = usize::try_from(page_size).ok().filter(|&n| n > 0);
     Box::into_raw(Box::new(RotaReaderHandle {
         reader: TranscriptReader::new(ps, settle_writes),
+        sent: HashMap::new(),
     }))
 }
 
 /// Reads or pages `<log_path>.chat.jsonl` (falling back to `<log_path>` when unstructured).
+/// An item whose text is unchanged since the handle's previous read comes without it.
 ///
 /// # Safety
 /// `handle` must be a valid `RotaReaderHandle*`, and `log_path` a valid NUL-terminated string.
@@ -60,7 +114,7 @@ pub unsafe extern "C" fn rota_reader_read(
     } else {
         h.reader.read(path, shell, finished)
     };
-    ok_envelope(snap)
+    ok_envelope(h.reply(&snap))
 }
 
 /// Computes the 1-line sidebar preview for `record` inside Rust without serializing full items.
@@ -97,7 +151,7 @@ pub unsafe extern "C" fn rota_reader_preview(
     } else {
         None
     };
-    let preview = SessionPreview::text(&record, snapshot.as_ref());
+    let preview = SessionPreview::text(&record, snapshot.as_deref());
     ok_envelope(PreviewReply {
         preview,
         items: item_count,
@@ -184,5 +238,40 @@ pub unsafe extern "C" fn rota_journal_free(handle: *mut RotaJournalHandle) {
         unsafe {
             let _ = Box::from_raw(handle);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rota_core::TranscriptItem;
+
+    #[test]
+    fn reply_sends_a_text_again_only_when_it_changed() {
+        let mut handle = RotaReaderHandle {
+            reader: TranscriptReader::new(None, false),
+            sent: HashMap::new(),
+        };
+        let mut snapshot = TranscriptSnapshot {
+            items: vec![
+                TranscriptItem::new(0, TranscriptItemKind::Output, "long output"),
+                TranscriptItem::new(1, TranscriptItemKind::Agent, "Ans"),
+            ],
+            ..TranscriptSnapshot::default()
+        };
+        let texts = |reply: ReaderReply| -> Vec<Option<String>> {
+            reply
+                .items
+                .iter()
+                .map(|i| i.text.map(ToOwned::to_owned))
+                .collect()
+        };
+        assert_eq!(
+            texts(handle.reply(&snapshot)),
+            [Some("long output".into()), Some("Ans".into())]
+        );
+        snapshot.items[1].text = "Answer".into();
+        assert_eq!(texts(handle.reply(&snapshot)), [None, Some("Answer".into())]);
+        assert_eq!(texts(handle.reply(&snapshot)), [None, None]);
     }
 }

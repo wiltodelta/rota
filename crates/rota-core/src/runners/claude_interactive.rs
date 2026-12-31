@@ -23,6 +23,10 @@ pub(super) struct InteractiveState {
     pub(super) offset: u64,
     pub(super) partial: Vec<u8>,
     pub(super) prompt_pending: bool,
+    /// Claude has written its first transcript entry: before that it drops typed text.
+    pub(super) takes_input: bool,
+    /// Messages not typed yet.
+    pub(super) queued: Vec<String>,
     pub(super) unanswered: usize,
     pub(super) turn_ended: bool,
     pub(super) errored_at: Option<f64>,
@@ -43,6 +47,8 @@ impl InteractiveState {
             offset: 0,
             partial: Vec::new(),
             prompt_pending: true,
+            takes_input: false,
+            queued: Vec::new(),
             unanswered: 0,
             turn_ended: false,
             errored_at: None,
@@ -210,7 +216,7 @@ print -r -- $? > {exit_q}",
         );
         if let Err(err) = atomic_write_bytes(&self.script, script_text.as_bytes()) {
             self.clean_up();
-            self.journal.finish(RunOutcome::LaunchFailed(err));
+            self.conclude(RunOutcome::LaunchFailed(err));
             return;
         }
         let _ = std::fs::remove_file(&self.exit_file);
@@ -239,14 +245,14 @@ print -r -- $? > {exit_q}",
         let early_stop = self.state.lock().unwrap().stop_reason.clone();
         if let Some(reason) = early_stop {
             self.clean_up();
-            self.journal.finish(reason);
+            self.conclude(reason);
             return;
         }
         if let Err(err) =
             ScreenRun::launch_detached(&self.name, &self.script, &self.spec.working_directory, &env, true)
         {
             self.clean_up();
-            self.journal.finish(RunOutcome::LaunchFailed(err.to_string()));
+            self.conclude(RunOutcome::LaunchFailed(err.to_string()));
             return;
         }
         self.capture_screen();
@@ -265,11 +271,11 @@ print -r -- $? > {exit_q}",
 
     fn adopt(self: Arc<Self>) {
         let Some(file) = self.spec.terminal_transcript.clone() else {
-            self.journal.finish(RunOutcome::Interrupted);
+            self.conclude(RunOutcome::Interrupted);
             return;
         };
         let Ok(bytes) = std::fs::read(&file) else {
-            self.journal.finish(RunOutcome::Interrupted);
+            self.conclude(RunOutcome::Interrupted);
             return;
         };
         let start = self.replay_before_log(&bytes);
@@ -280,6 +286,7 @@ print -r -- $? > {exit_q}",
             g.header_written = true;
             g.offset = start as u64;
         }
+        self.take_input();
         self.capture_screen();
         self.journal.session(&self.session);
         self.journal.record(
@@ -403,7 +410,7 @@ print -r -- $? > {exit_q}",
             self.session,
             outcome.title()
         ));
-        self.journal.finish(outcome);
+        self.conclude(outcome);
         self.clean_up();
     }
 
@@ -467,6 +474,7 @@ impl RunControl for ClaudeInteractiveRun {
             } else {
                 g.unanswered += 1;
                 g.turn_ended = false;
+                g.queued.push(message.to_string());
                 true
             }
         };
@@ -474,11 +482,7 @@ impl RunControl for ClaudeInteractiveRun {
             self.journal.undelivered(message);
             return;
         }
-        let text = format!("\x1B[200~{message}\x1B[201~");
-        self.on_worker(move |run| {
-            ScreenRun::type_keys(&run.name, &text);
-            ScreenRun::type_keys(&run.name, "\r");
-        });
+        self.on_worker(|run| run.type_queued());
     }
 
     fn attach_command(&self) -> Option<Vec<String>> {

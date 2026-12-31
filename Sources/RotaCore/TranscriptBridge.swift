@@ -20,18 +20,20 @@ public struct TranscriptSnapshot: Equatable, Sendable {
     }
 }
 
-extension TranscriptSnapshot: Decodable {
-    private enum CodingKeys: String, CodingKey {
-        case items, structured, problem, hasEarlier
+private struct ReaderReply: Decodable {
+    struct Item: Decodable {
+        var id: Int
+        var kind: TranscriptItem.Kind
+        /// Missing when it has not changed since the previous read.
+        var text: String?
+        var isComplete: Bool
+        var nativeID: String?
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        items = try container.decodeIfPresent([TranscriptItem].self, forKey: .items) ?? []
-        structured = try container.decodeIfPresent(Bool.self, forKey: .structured) ?? false
-        problem = try container.decodeIfPresent(String.self, forKey: .problem)
-        hasEarlier = try container.decodeIfPresent(Bool.self, forKey: .hasEarlier) ?? false
-    }
+    var items: [Item]
+    var structured: Bool
+    var problem: String?
+    var hasEarlier: Bool
 }
 
 private struct PreviewReply: Decodable {
@@ -43,6 +45,8 @@ private struct PreviewReply: Decodable {
 private final class ReaderBox: @unchecked Sendable {
     private let lock = NSLock()
     private let handle: OpaquePointer?
+    /// Each item's text as of the last read, for the ones the core does not send again.
+    private var texts: [Int: String] = [:]
 
     init(pageSize: Int?, settleWrites: Bool) {
         handle = rota_reader_create(Int64(pageSize ?? 0), settleWrites)
@@ -52,15 +56,24 @@ private final class ReaderBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard let handle else { return TranscriptSnapshot(problem: "Transcript reader unavailable.") }
-        let raw = log.path.withCString { pathPtr in
-            FFIJSON.string(taking: rota_reader_read(handle, pathPtr, shell, finished, earlier))
+        let reply = autoreleasepool {
+            log.path.withCString { pathPtr in
+                FFIJSON.string(taking: rota_reader_read(handle, pathPtr, shell, finished, earlier))
+            }.flatMap { try? FFIJSON.decoder.decode(FFIEnvelope<ReaderReply>.self, from: Data($0.utf8)).ok }
         }
-        guard let raw,
-              let envelope = try? FFIJSON.decoder.decode(FFIEnvelope<TranscriptSnapshot>.self, from: Data(raw.utf8)),
-              let decoded = envelope.ok else {
+        guard let reply else {
             return TranscriptSnapshot(problem: "Couldn't read chat history. Open the log for details.")
         }
-        return decoded
+        let known = texts
+        texts = [:]
+        let items = reply.items.map { item in
+            let text = item.text ?? known[item.id] ?? ""
+            texts[item.id] = text
+            return TranscriptItem(id: item.id, kind: item.kind, text: text, isComplete: item.isComplete,
+                                  nativeID: item.nativeID)
+        }
+        return TranscriptSnapshot(items: items, structured: reply.structured, problem: reply.problem,
+                                  hasEarlier: reply.hasEarlier)
     }
 
     func preview(for record: RunRecord) -> (text: String, items: Int)? {
@@ -211,7 +224,11 @@ public actor TranscriptSessionReader {
             }
             guard !Task.isCancelled else { return }
             await update(preview)
-            guard record.outcome == .running else { return }
+            guard record.outcome == .running else {
+                // The row keeps this reader; the text it was made from can be megabytes.
+                box = Self.lastPage()
+                return
+            }
             do {
                 try await Task.sleep(for: .seconds(3))
             } catch {

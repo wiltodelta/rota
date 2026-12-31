@@ -203,4 +203,20 @@ fn repeated_launch_failures_pause_the_routine() {
         h.sched.routine("hourly").unwrap().enabled,
         "a manual success leaves a re-enabled routine on"
     );
+
+    *h.launcher.fail.lock().unwrap() = true;
+    for hour in 15..19 {
+        h.set_clock(&format!("2026-10-09T{hour}:00:10Z"));
+        h.sched.tick();
+        assert!(
+            h.sched.routine("hourly").unwrap().enabled,
+            "failures from before it was turned back on do not count"
+        );
+    }
+    h.set_clock("2026-10-09T19:00:10Z");
+    h.sched.tick();
+    assert!(
+        !h.sched.routine("hourly").unwrap().enabled,
+        "five new failures pause it again"
+    );
 }

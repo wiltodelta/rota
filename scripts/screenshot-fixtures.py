@@ -1,4 +1,4 @@
-"""Write synthetic, disabled routines for the README capture script."""
+"""Write synthetic routines, scheduled but unable to start an agent, for the README capture script."""
 
 import json
 from datetime import datetime, timedelta, timezone
@@ -18,15 +18,17 @@ def write_fixtures(root: Path) -> None:
     examples = [
         ("daily-review", "Daily code review", "claude", "0 9 * * 1-5",
          "Review recent changes. Summarize findings and suggest the next step.",
-         "claude-sonnet-4-6", "high",
-         "## Morning review\nReviewed the latest changes in the sample project.\n\n"
-         "- **Tests:** all checks passed.\n- **Dependencies:** no updates needed.\n"
-         "- **Next step:** review the new export flow before merging.\n\n"
-         "The full review is saved in `docs/review.md`."),
+         "claude-sonnet-5-6", "high",
+         "## One problem in the export change\n"
+         "`export.py:48` writes the header row again for every page.\n\n"
+         "- **Fix:** write the header once, before the page loop.\n"
+         "- **Tests:** all pass, but none covers an export longer than one page.\n\n"
+         "Exports over 500 rows repeat the header mid-file. "
+         "Fix this before merging. The other changes look good."),
         ("weekly-report", "Weekly project report", "codex", "0 16 * * 5",
          "Read the project notes and prepare a short weekly report.",
          "gpt-6-sol", "high",
-         "## This week\nThe export flow is ready for review. Documentation and tests are up to date.\n\n"
+         "## This week\nThe new export needs one fix before release. Documentation is up to date.\n\n"
          "Which format should the report use?"),
         ("docs-check", "Documentation check", "grok", "30 10 * * 1-5",
          "Check the documentation against the current code and report stale references.",
@@ -40,7 +42,7 @@ def write_fixtures(root: Path) -> None:
     routines = []
     for index, (key, name, harness, schedule, prompt, model, effort, reply) in enumerate(examples):
         routine = dict(id=key, name=name, workingDirectory="/tmp/rota-demo-project",
-                       schedule=schedule, harness=harness, enabled=False, prompt=prompt)
+                       schedule=schedule, harness=harness, enabled=True, prompt=prompt)
         if model:
             routine["model"] = model
         if effort:

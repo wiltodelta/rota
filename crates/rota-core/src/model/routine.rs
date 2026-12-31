@@ -25,6 +25,9 @@ pub struct Routine {
     pub schedule_completed_at: Option<Timestamp>,
     pub harness: Harness,
     pub enabled: bool,
+    /// When the routine was last turned back on: failures before it no longer count towards a pause.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_iso_timestamp")]
+    pub enabled_at: Option<Timestamp>,
     pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_limit_minutes: Option<i64>,
@@ -57,6 +60,8 @@ struct RawRoutine {
     schedule_completed_at: Option<Timestamp>,
     harness: Harness,
     enabled: bool,
+    #[serde(default, with = "opt_iso_timestamp")]
+    enabled_at: Option<Timestamp>,
     prompt: String,
     time_limit_minutes: Option<i64>,
     timeout_minutes: Option<i64>,
@@ -92,6 +97,7 @@ impl<'de> Deserialize<'de> for Routine {
             schedule_completed_at: raw.schedule_completed_at,
             harness: raw.harness,
             enabled: raw.enabled,
+            enabled_at: raw.enabled_at,
             prompt: raw.prompt,
             time_limit_minutes,
             quiet: raw.quiet.unwrap_or(false),
@@ -127,6 +133,7 @@ impl Routine {
             schedule_completed_at: None,
             harness,
             enabled,
+            enabled_at: None,
             prompt: prompt.into(),
             time_limit_minutes: None,
             quiet: false,

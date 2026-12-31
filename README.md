@@ -87,7 +87,7 @@ of the same routine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sessions-dark.png">
-  <img src="docs/screenshots/sessions-light.png" alt="A completed Claude Code review recommends checking the export flow. The Continue this session field is below the result." width="1064" loading="lazy">
+  <img src="docs/screenshots/sessions-light.png" alt="A Claude Code review found that long exports repeat the header row and suggests a fix. The Continue this session field is below the result." width="1064" loading="lazy">
 </picture>
 
 *Ask "Which export cases should I test before merging?" in the same session.*

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rota_platform::system_uptime_seconds;
 
@@ -26,7 +26,7 @@ pub struct TranscriptReader {
     settle_writes: bool,
     earlier_offset: u64,
     header_end: u64,
-    last_good: Option<TranscriptSnapshot>,
+    last_good: Option<Arc<TranscriptSnapshot>>,
     unsettled_reads: usize,
     source_ids: HashSet<String>,
     collects_source_ids: bool,
@@ -89,12 +89,12 @@ impl TranscriptReader {
         &self.source_ids
     }
 
-    pub fn read(&mut self, log: &Path, shell: bool, finished: bool) -> TranscriptSnapshot {
+    pub fn read(&mut self, log: &Path, shell: bool, finished: bool) -> Arc<TranscriptSnapshot> {
         let url = Self::journal_path(log);
         if shell || !url.exists() {
-            return Self::legacy(log, shell, None);
+            return Self::legacy(log, shell, None).into();
         }
-        let res = (|| -> Result<TranscriptSnapshot, JournalError> {
+        let res = (|| -> Result<Arc<TranscriptSnapshot>, JournalError> {
             if self.offset == 0
                 && let Some(ps) = self.page_size
             {
@@ -103,13 +103,13 @@ impl TranscriptReader {
             self.replay(&url)?;
             let actual_size = std::fs::metadata(log).map(|m| m.len()).ok();
             let presented: Vec<TranscriptItem> = self.items.iter().map(TranscriptItem::presented).collect();
-            let ordered = TranscriptOrder::align_same_step_reasoning(&presented);
-            let candidate = TranscriptSnapshot {
+            let ordered = TranscriptOrder::align_same_step_reasoning(presented);
+            let candidate = Arc::new(TranscriptSnapshot {
                 items: ordered,
                 structured: true,
                 problem: None,
                 has_earlier: self.earlier_offset > 0,
-            };
+            });
             let ok = self.failure.is_none()
                 && self.header_seen
                 && actual_size == Some(self.log_size)
@@ -123,7 +123,7 @@ impl TranscriptReader {
                     .failure
                     .clone()
                     .unwrap_or_else(|| "Chat history is incomplete. Open the log for details.".to_string());
-                return Ok(Self::legacy(log, shell, Some(problem)));
+                return Ok(Self::legacy(log, shell, Some(problem)).into());
             }
             self.unsettled_reads = 0;
             self.last_good = Some(candidate.clone());
@@ -136,11 +136,12 @@ impl TranscriptReader {
                 log,
                 shell,
                 Some("Couldn't read chat history. Open the log for details.".to_string()),
-            ),
+            )
+            .into(),
         }
     }
 
-    pub fn read_earlier(&mut self, log: &Path, finished: bool) -> TranscriptSnapshot {
+    pub fn read_earlier(&mut self, log: &Path, finished: bool) -> Arc<TranscriptSnapshot> {
         let (true, Some(page_size), true) = (self.earlier_offset > 0, self.page_size, self.failure.is_none())
         else {
             return self.read(log, false, finished);
@@ -173,7 +174,7 @@ impl TranscriptReader {
             } else {
                 0
             };
-            if let Some(good) = &mut self.last_good {
+            if let Some(good) = self.last_good.as_mut().map(Arc::make_mut) {
                 let mut combined = prepended;
                 combined.append(&mut good.items);
                 good.items = combined;
@@ -395,7 +396,7 @@ impl TranscriptSessionReader {
         }
     }
 
-    pub fn read(&self, log: &Path, shell: bool, finished: bool, earlier: bool) -> TranscriptSnapshot {
+    pub fn read(&self, log: &Path, shell: bool, finished: bool, earlier: bool) -> Arc<TranscriptSnapshot> {
         let started = system_uptime_seconds();
         let mut guard = self.inner.lock().unwrap();
         let snapshot = if earlier && !shell {
@@ -426,6 +427,6 @@ impl TranscriptSessionReader {
         } else {
             None
         };
-        SessionPreview::text(record, snapshot.as_ref())
+        SessionPreview::text(record, snapshot.as_deref())
     }
 }

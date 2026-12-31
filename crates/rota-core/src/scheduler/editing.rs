@@ -47,6 +47,11 @@ impl Scheduler {
                 } else {
                     None
                 };
+                routine.enabled_at = if routine.enabled && !prev.enabled {
+                    Some(now)
+                } else {
+                    prev.enabled_at
+                };
             }
             if routine.is_schedule_complete() {
                 routine.enabled = false;

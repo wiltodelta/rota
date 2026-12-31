@@ -107,7 +107,9 @@ it while the run is active. Polling and page requests share that reader off the
 UI actor; scheduler refreshes and run completion retain already loaded pages.
 The transcript view is created after the first completed read; later polls
 and page requests keep its identity.
-The view changes state only when the snapshot changes. A pending page request
+The view changes state only when the snapshot changes. The core sends an item's text only when it
+differs from the previous read (`RotaReaderHandle.sent`), and the bridge keeps the rest: tool output
+can reach megabytes, and copying all of it every second held many times its size in memory. A pending page request
 supersedes any older poll result. A finished session moves its trailing status
 entry matching the run outcome into one footer with the completion time, result, and duration. It does not
 repeat the status as a transcript row or offer a bulk Copy action. Earlier status

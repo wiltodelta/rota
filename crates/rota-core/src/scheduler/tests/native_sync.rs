@@ -82,8 +82,8 @@ impl Finished {
         TranscriptReader::default()
             .read(&log, false, true)
             .items
-            .into_iter()
-            .map(|i| (i.kind, i.text))
+            .iter()
+            .map(|i| (i.kind, i.text.clone()))
             .collect()
     }
 

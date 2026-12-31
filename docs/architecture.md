@@ -393,7 +393,9 @@ flowchart LR
   with `task_id` and `task_type`, a shape no other tool result had (2.1.310,
   2026-10-26). The notification starts a turn, so it clears the ended turn. Messages are typed in as a bracketed paste
   (`screen -X stuff` passes `^`, `\`, `$` through as typed, but drops an argument over about
-  1,016 bytes and exits 0, so `type_keys` types long text in pieces); once the last turn
+  1,016 bytes and exits 0, so `type_keys` types long text in pieces). One sent before Claude's
+  first transcript entry waits for it, because a starting Claude drops typed text (2.1.358,
+  2026-12-30). Once the last turn
   ended with nothing typed since and no background task running, the run types `/exit`.
   A failed request (the Mac slept, the network dropped) leaves Claude at its prompt
   with an `isApiErrorMessage` entry and no `turn_duration`; transcripts show it
@@ -589,8 +591,9 @@ flowchart LR
   in the routine's history and out of `allRecords()`, the sessions list.
   Five failed scheduled runs in a row (`FAILURES_BEFORE_PAUSE`; skips and manual
   runs do not count, launches that fail to start do) turn the routine off and
-  notify once. Only a scheduled failure triggers the check, so a manual run after
-  the user turns the routine back on leaves it on.
+  notify once. Only a scheduled failure triggers the check, and only runs started
+  since the user last turned the routine on (`enabledAt`) count, so it takes five
+  new failures to pause it again.
 - `RoutineSchedule.swift` adds one-time dates (`scheduledAt`, `repeats: false`)
   and optional `runLimit` for recurring cron. A recurring `scheduledAt` is a
   not-before bound. Legacy records decode as recurring, with no bound or limit.
