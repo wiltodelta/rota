@@ -104,7 +104,7 @@ fn cron_handles_dst_spring_forward_and_fall_back() {
     let spring_cron = CronSchedule::parse("30 2 * * *").unwrap();
     let before_gap = ts("2026-03-08T09:00:00Z"); // 01:00 PST on 2026-03-08
     let next = spring_cron.next_date(before_gap, &la).unwrap();
-    let zoned = next.to_zoned(la.clone());
+    let zoned = next.to_zoned_datetime(la.clone());
     // Must land on a real 02:30 local time (2026-03-09 02:30 PDT) or valid resolved instant after before_gap.
     assert!(next > before_gap);
     assert_eq!(

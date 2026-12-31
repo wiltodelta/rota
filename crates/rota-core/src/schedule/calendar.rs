@@ -84,13 +84,13 @@ impl ScheduleCalendar {
     pub const FREQUENT_THRESHOLD: usize = 6;
 
     pub fn start_of_local_day(ts: Timestamp, tz: &TimeZone) -> Timestamp {
-        let z = ts.to_zoned(tz.clone());
+        let z = ts.to_zoned_datetime(tz.clone());
         z.start_of_day().map(|sod| sod.timestamp()).unwrap_or_else(|_| ts)
     }
 
     pub fn start_of_date(day: Date, tz: &TimeZone) -> Timestamp {
         day.at(12, 0, 0, 0)
-            .to_zoned(tz.clone())
+            .to_zoned_datetime(tz.clone())
             .and_then(|noon| noon.start_of_day())
             .map(|sod| sod.timestamp())
             .unwrap_or(Timestamp::UNIX_EPOCH)
@@ -98,7 +98,7 @@ impl ScheduleCalendar {
 
     pub fn agenda_interval(anchor: Timestamp, days: usize, tz: &TimeZone) -> (Timestamp, Timestamp) {
         let clamped = days.clamp(1, 366);
-        let start_date = anchor.to_zoned(tz.clone()).date();
+        let start_date = anchor.to_zoned_datetime(tz.clone()).date();
         let start = Self::start_of_date(start_date, tz);
         let mut end_date = start_date;
         for _ in 0..clamped {
@@ -111,7 +111,7 @@ impl ScheduleCalendar {
     }
 
     pub fn day_identifier(ts: Timestamp, tz: &TimeZone) -> String {
-        let d = ts.to_zoned(tz.clone()).date();
+        let d = ts.to_zoned_datetime(tz.clone()).date();
         Self::format_date_id(d)
     }
 
@@ -128,7 +128,7 @@ impl ScheduleCalendar {
             let m: i8 = parts[1].parse().ok()?;
             let d: i8 = parts[2].parse().ok()?;
             let civil = Date::new(y, m, d).ok()?;
-            let noon = civil.at(12, 0, 0, 0).to_zoned(tz.clone()).ok()?;
+            let noon = civil.at(12, 0, 0, 0).to_zoned_datetime(tz.clone()).ok()?;
             if noon.year() != y || noon.month() != m || noon.day() != d {
                 return None;
             }
@@ -180,8 +180,8 @@ impl ScheduleCalendar {
         entries_by_day: &mut HashMap<String, Vec<CalendarEntry>>,
     ) -> Vec<CalendarDay> {
         let mut out = Vec::new();
-        let mut cur_date = query.start.to_zoned(query.tz.clone()).date();
-        let today_date = query.now.to_zoned(query.tz.clone()).date();
+        let mut cur_date = query.start.to_zoned_datetime(query.tz.clone()).date();
+        let today_date = query.now.to_zoned_datetime(query.tz.clone()).date();
         loop {
             let day_start = Self::start_of_date(cur_date, &query.tz);
             if day_start >= query.end {
@@ -369,7 +369,7 @@ impl ScheduleCalendar {
             }
         }
         let vis_start = first_floor.max(query.start);
-        let mut cur_date = vis_start.to_zoned(query.tz.clone()).date();
+        let mut cur_date = vis_start.to_zoned_datetime(query.tz.clone()).date();
         for _ in 0..(366 * 5) {
             let day_start = Self::start_of_date(cur_date, &query.tz);
             if day_start >= query.end {
@@ -422,7 +422,7 @@ impl ScheduleCalendar {
         remaining: &mut i64,
         tz: &TimeZone,
     ) {
-        let mut cur = win_start.to_zoned(tz.clone()).date();
+        let mut cur = win_start.to_zoned_datetime(tz.clone()).date();
         for _ in 0..(366 * 5) {
             let day_start = Self::start_of_date(cur, tz);
             if day_start >= win_end {

@@ -73,7 +73,7 @@ impl CronSchedule {
     pub fn next_date(&self, after: Timestamp, tz: &TimeZone) -> Option<Timestamp> {
         let floor_secs = (after.as_second().div_euclid(60) + 1) * 60;
         let floor = Timestamp::from_second(floor_secs).ok()?;
-        let mut day = floor.to_zoned(tz.clone()).date();
+        let mut day = floor.to_zoned_datetime(tz.clone()).date();
         for _ in 0..(366 * 5) {
             if self.matches_day(day)
                 && let Some(hit) = self.first_time_on_day(day, floor, tz)
@@ -143,10 +143,13 @@ impl CronSchedule {
         let Ok(next_day) = day.tomorrow() else {
             return false;
         };
-        let Ok(start) = tz.to_ambiguous_zoned(day.at(0, 0, 0, 0)).unambiguous() else {
+        let Ok(start) = tz.to_ambiguous_zoned_datetime(day.at(0, 0, 0, 0)).unambiguous() else {
             return false;
         };
-        let Ok(end) = tz.to_ambiguous_zoned(next_day.at(0, 0, 0, 0)).unambiguous() else {
+        let Ok(end) = tz
+            .to_ambiguous_zoned_datetime(next_day.at(0, 0, 0, 0))
+            .unambiguous()
+        else {
             return false;
         };
         end.timestamp().as_second() - start.timestamp().as_second() == 86_400
@@ -168,7 +171,7 @@ impl CronSchedule {
 
     fn valid_time(day: Date, hour: u8, minute: u8, tz: &TimeZone) -> Option<Timestamp> {
         let dt = day.at(hour as i8, minute as i8, 0, 0);
-        let z = tz.to_ambiguous_zoned(dt).earlier().ok()?;
+        let z = tz.to_ambiguous_zoned_datetime(dt).earlier().ok()?;
         (z.datetime() == dt).then(|| z.timestamp())
     }
 
