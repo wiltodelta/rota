@@ -3,7 +3,7 @@
 **Run Claude Code, Codex, Grok Build, Antigravity, Pi and shell commands on a schedule, on your Mac**
 
 Rota is a free, open-source Mac app for scheduled tasks and automations across
-all your coding agents. Each run opens as a conversation, so you can read the
+all your AI agents. Each run opens as a conversation, so you can read the
 result, ask about it, or have an agent fix what it found.
 
 ```bash
