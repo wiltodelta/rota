@@ -15,9 +15,13 @@ for arg in "$@"; do
     *) echo "usage: $0 [--release]" >&2; exit 2 ;;
   esac
 done
-if [ "${GATE_RELEASE:-0}" = "1" ]; then
+if [ "${GATE_RELEASE:-0}" = "1" ] || [ "$MODE" = "release" ]; then
   MODE="release"
+  export GATE_RELEASE=1
 fi
+
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+SWIFT_JOBS="${SWIFT_JOBS:-4}"
 
 command -v cargo >/dev/null 2>&1 ||
     { echo "error: cargo is not installed (brew install rustup && rustup default stable)" >&2; exit 1; }
@@ -63,6 +67,14 @@ if fixable:
 PY
 }
 
+run_in_gate_slot() {
+  if [ -x "$HOME/.claude/bin/gate-slot.py" ]; then
+    "$HOME/.claude/bin/gate-slot.py" gate -- "$@"
+  else
+    "$@"
+  fi
+}
+
 rust_changed=0
 if ! git diff --quiet HEAD -- crates Cargo.toml Cargo.lock 2>/dev/null \
    || [ -n "$(git ls-files --others --exclude-standard -- crates Cargo.toml Cargo.lock 2>/dev/null || true)" ]; then
@@ -82,10 +94,12 @@ if [ "$MODE" = "release" ] || [ ! -f target/swift-ffi/librota_ffi.a ] || [ "$rus
       exit 1
   fi
 
-  cargo clippy --workspace --all-targets -- -D warnings
-  cargo test --workspace
-
-  cargo build --release --target aarch64-apple-darwin -p rota-ffi
+  run_in_gate_slot bash -c '
+    set -euo pipefail
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    cargo build --release --target aarch64-apple-darwin -p rota-ffi
+  '
   mkdir -p target/swift-ffi
   cp target/aarch64-apple-darwin/release/librota_ffi.a target/swift-ffi/librota_ffi.a
 else
@@ -95,11 +109,11 @@ fi
 swiftlint lint --fix
 swiftlint lint --strict --quiet
 
-swift test --disable-automatic-resolution
+run_in_gate_slot swift test --disable-automatic-resolution -j "$SWIFT_JOBS"
 python3 -B -m unittest discover -s scripts/tests -v
 
 if [ "$MODE" = "release" ]; then
-  ./create-app.sh
+  run_in_gate_slot ./create-app.sh
 else
   echo "Skipping release .app bundle build (use --release or GATE_RELEASE=1 for ./create-app.sh)"
 fi
